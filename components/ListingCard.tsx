@@ -153,13 +153,6 @@ export function ListingCard({
                 Annonce copiée (2/2)
               </div>
             )}
-
-            {card.status === "done" && card.analysis?.confidence === "low" && (
-              <div className="inline-flex items-start gap-1.5 rounded-lg bg-amber-500/10 border border-amber-500/20 px-2.5 py-1.5 text-[11px] text-amber-300 leading-snug">
-                <AlertTriangle className="h-3.5 w-3.5 shrink-0 mt-0.5" />
-                <span>Photo peu nette : vérifiez la série identifiée.</span>
-              </div>
-            )}
           </div>
         </div>
 
@@ -170,18 +163,18 @@ export function ListingCard({
             <div className="min-w-0">
               {card.analysis ? (
                 <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-400">
-                  <span className="inline-flex items-center rounded bg-white/[0.07] px-1.5 py-0.5 font-mono text-[11px] font-semibold text-slate-200">
-                    {card.analysis.language || "FR"}
+                  <span className="inline-flex items-center rounded bg-white/[0.07] px-1.5 py-0.5 text-[11px] font-medium text-slate-200 capitalize">
+                    {card.analysis.version_fr || "française"}
                   </span>
-                  {card.analysis.cardNumber && (
-                    <span className="font-mono text-slate-300">
-                      {card.analysis.cardNumber}
+                  {card.analysis.rarete_fr && (
+                    <span className="text-slate-300">
+                      {card.analysis.rarete_fr}
                     </span>
                   )}
                   <span className="truncate">
                     Bloc{" "}
                     <span className="font-medium text-slate-200">
-                      {card.analysis.block}
+                      {card.analysis.bloc_fr}
                     </span>
                   </span>
                 </div>

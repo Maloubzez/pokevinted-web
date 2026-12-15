@@ -2,50 +2,31 @@ import type { AnalyzedCardData } from "./types";
 
 export const HASHTAG_PREFIX = "kelian08";
 
-export const FIXED_FOOTER_KEYWORDS =
-  "Carte Pokémon officielle, envoi rapide et soigné sous sleeve et toploader. #pokemon #cartepokemon #tcgpokemon #pokemonfr #collectionpokemon";
-
-const BLOCK_ABBREVIATIONS_MAP: Record<string, readonly string[]> = {
-  ecarlateetviolet: ["#ev", "#sv", "#ecarlateetviolet"],
-  scarletviolet: ["#ev", "#sv", "#ecarlateetviolet"],
-  scarletandviolet: ["#ev", "#sv", "#ecarlateetviolet"],
-  epeeetbouclier: ["#eb", "#swsh", "#epeeetbouclier"],
-  swordshield: ["#eb", "#swsh", "#epeeetbouclier"],
-  swordandshield: ["#eb", "#swsh", "#epeeetbouclier"],
-  soleiletlune: ["#sl", "#sm", "#soleiletlune"],
-  sunmoon: ["#sl", "#sm", "#soleiletlune"],
-  sunandmoon: ["#sl", "#sm", "#soleiletlune"],
-  xy: ["#xy", "#blocxy"],
-  noiretblanc: ["#nb", "#bw", "#noiretblanc"],
-  blackwhite: ["#nb", "#bw", "#noiretblanc"],
-  blackandwhite: ["#nb", "#bw", "#noiretblanc"],
-  lappeldeslegendes: ["#cl", "#col", "#lappeldeslegendes"],
-  appeldeslegendes: ["#cl", "#col", "#lappeldeslegendes"],
-  calloflegends: ["#cl", "#col", "#lappeldeslegendes"],
-  heartgoldetsoulsilver: ["#hgss", "#heartgoldsoulsilver"],
-  heartgoldsoulsilver: ["#hgss", "#heartgoldsoulsilver"],
-  platine: ["#pl", "#pt", "#platine"],
-  platinum: ["#pl", "#pt", "#platine"],
-  diamantetperle: ["#dp", "#diamantetperle"],
-  diamondpearl: ["#dp", "#diamantetperle"],
-  diamondandpearl: ["#dp", "#diamantetperle"],
-  ex: ["#ex", "#blocex"],
-  blocex: ["#ex", "#blocex"],
-  megaevolution: ["#me", "#megaevolution"],
-  wizards: ["#wizards", "#wotc", "#vintage"],
-  wotc: ["#wizards", "#wotc", "#vintage"],
-  neo: ["#neo", "#wizards", "#wotc"],
-  ecard: ["#ecard", "#wizards", "#wotc"],
-  gym: ["#gym", "#wizards", "#wotc"],
-  promo: ["#promo", "#cartepromo"],
+const BLOC_ABBREVIATION_MAP: Record<string, string> = {
+  wizards: "Wizards / WOTC",
+  wotc: "Wizards / WOTC",
+  ex: "EX",
+  blocex: "EX",
+  diamantetperle: "DP",
+  platine: "PL / PT",
+  heartgoldsoulsilver: "HGSS",
+  heartgoldetsoulsilver: "HGSS",
+  lappeldeslegendes: "CL / HGSS",
+  noiretblanc: "NB / BW",
+  xy: "XY",
+  soleiletlune: "SL / SM",
+  epeeetbouclier: "EB / SWSH",
+  ecarlateetviolet: "EV / SV",
+  megaevolution: "ME",
+  promo: "Promo",
 };
 
 /**
- * Normalizes a French Pokémon series or block for hashtag generation:
+ * Normalizes a French Pokémon block or series into a compact lowercase slug:
  * - Converts "&" to "et" (e.g. "Noir & Blanc" -> "noiretblanc")
  * - Expands French ligatures (œ -> oe, æ -> ae)
  * - Strips diacritics/accents via Unicode NFD
- * - Lowercases and removes all spaces, hyphens, and non-alphanumeric characters
+ * - Lowercases and removes all spaces, hyphens, and special characters
  */
 export function normalizeForHashtag(value: string): string {
   return value
@@ -58,174 +39,80 @@ export function normalizeForHashtag(value: string): string {
     .replace(/[^a-z0-9]/g, "");
 }
 
-export function normalizeLanguageCode(language?: string): string {
-  const cleaned = (language ?? "").trim().toUpperCase();
-  return cleaned || "FR";
-}
-
-function formatBilingualLabel(
-  originalValue: string | undefined,
-  frenchValue: string,
-  foreign: boolean
-): string {
-  const cleanFrench = frenchValue.trim();
-  if (!foreign) return cleanFrench;
-
-  const cleanOriginal = (originalValue ?? "").trim();
-  if (
-    cleanOriginal &&
-    cleanFrench &&
-    cleanOriginal.toLowerCase() !== cleanFrench.toLowerCase()
-  ) {
-    return `${cleanOriginal} / ${cleanFrench}`;
-  }
-
-  return cleanOriginal || cleanFrench;
-}
-
 /**
- * Generates the exact Vinted title:
- * - FR: `[Nom de la carte] [Numéro] - [Série]`
- * - Foreign: `[Nom d'origine / Nom FR] [Numéro] - [Série d'origine / Série FR] [LANG]`
+ * Returns the TCG block abbreviation displayed inside `Pokémon TCG ([BLOC_ABBREVIATION])`.
  */
-export function buildVintedTitle(
-  data: Pick<
-    AnalyzedCardData,
-    "cardName" | "originalCardName" | "cardNumber" | "series" | "originalSeries" | "language"
-  >
-): string {
-  const lang = normalizeLanguageCode(data.language);
-  const foreign = lang !== "FR";
+export function getBlockAbbreviation(blocFr: string): string {
+  const slug = normalizeForHashtag(blocFr);
+  if (!slug) return "Pokémon";
 
-  const displayName = formatBilingualLabel(
-    data.originalCardName,
-    data.cardName,
-    foreign
-  );
-  const displaySeries = formatBilingualLabel(
-    data.originalSeries,
-    data.series,
-    foreign
-  );
-  const cleanNumber = (data.cardNumber ?? "").trim();
+  const exact = BLOC_ABBREVIATION_MAP[slug];
+  if (exact) return exact;
 
-  const leftPart = [displayName, cleanNumber].filter(Boolean).join(" ");
-  const baseTitle =
-    leftPart && displaySeries
-      ? `${leftPart} - ${displaySeries}`
-      : leftPart || displaySeries;
-
-  return foreign && baseTitle ? `${baseTitle} [${lang}]` : baseTitle;
-}
-
-/**
- * Generates the custom block hashtag using the fixed `kelian08` prefix (e.g. `#kelian08xy`).
- */
-export function buildBlockHashtag(block: string): string {
-  const normalizedBlock = normalizeForHashtag(block);
-  if (!normalizedBlock) return "";
-  return `#${HASHTAG_PREFIX}${normalizedBlock}`;
-}
-
-/**
- * Generates the custom series hashtag using the fixed `kelian08` prefix (e.g. `#kelian08primochoc`).
- */
-export function buildSeriesHashtag(series: string): string {
-  const normalizedSeries = normalizeForHashtag(series);
-  if (!normalizedSeries) return "";
-  return `#${HASHTAG_PREFIX}${normalizedSeries}`;
-}
-
-/**
- * Returns standard Vinted abbreviation hashtags for the detected Pokémon TCG block.
- */
-export function getBlockAbbreviations(block: string): string[] {
-  const normalized = normalizeForHashtag(block);
-  if (!normalized) return [];
-
-  const exact = BLOCK_ABBREVIATIONS_MAP[normalized];
-  if (exact) {
-    return [...exact];
-  }
-
-  for (const [key, tags] of Object.entries(BLOCK_ABBREVIATIONS_MAP)) {
-    if (normalized.includes(key) || key.includes(normalized)) {
-      return [...tags];
+  for (const [key, abbrev] of Object.entries(BLOC_ABBREVIATION_MAP)) {
+    if (slug.includes(key) || key.includes(slug)) {
+      return abbrev;
     }
   }
 
-  return [`#${normalized}`];
+  return blocFr.trim() || "Pokémon";
+}
+
+export function buildBlockHashtag(blocFr: string): string {
+  const slug = normalizeForHashtag(blocFr);
+  return slug ? `#${HASHTAG_PREFIX}${slug}` : "";
+}
+
+export function buildSeriesHashtag(serieFr: string): string {
+  const slug = normalizeForHashtag(serieFr);
+  return slug ? `#${HASHTAG_PREFIX}${slug}` : "";
+}
+
+export function buildVintedTitle(data: Pick<AnalyzedCardData, "title">): string {
+  return data.title.trim();
 }
 
 /**
- * Builds the fixed footer keywords line, automatically appending detected block abbreviations without duplicates.
- */
-export function buildFooterWithBlockAbbreviations(block: string): string {
-  const baseFooter = FIXED_FOOTER_KEYWORDS.trim();
-  const abbrevTags = getBlockAbbreviations(block);
-  if (abbrevTags.length === 0) return baseFooter;
-
-  const existingTokens = new Set(
-    baseFooter
-      .toLowerCase()
-      .split(/\s+/)
-      .filter(Boolean)
-  );
-  const missingTags = abbrevTags.filter(
-    (tag) => !existingTokens.has(tag.toLowerCase())
-  );
-
-  if (missingTags.length === 0) return baseFooter;
-  return `${baseFooter} ${missingTags.join(" ")}`;
-}
-
-/**
- * Generates the exact Vinted description structure:
+ * Builds the exact Vinted description:
  * ```text
- * [Titre complet] | Bloc [Nom du bloc en français]
+ * [title] | Bloc [bloc_fr]
  *
  * N'hésitez pas à m'envoyer un message si vous voulez plus de photos de la carte.
  *
  * Retrouvez mes autres cartes triées par bloc et par série :
- * #kelian08[nomdubloc]
- * #kelian08[nomdelaserie]
+ * #kelian08[bloc_slug]
+ * #kelian08[serie_slug]
  *
- * [Bloc de mots-clés fixe de fin d'annonce, incluant automatiquement les abréviations du bloc détecté]
+ * Carte Pokémon [rarete_fr] à l'unité idéale pour compléter votre collection Pokémon TCG ([BLOC_ABBREVIATION]), en version [version_fr] authentique. [foreign_sentence si étrangère]
  * ```
  */
-export function buildVintedDescription(
-  data: Pick<
-    AnalyzedCardData,
-    | "cardName"
-    | "originalCardName"
-    | "cardNumber"
-    | "series"
-    | "originalSeries"
-    | "block"
-    | "language"
-  >
-): string {
-  const fullTitle = buildVintedTitle(data);
-  const cleanBlock = data.block.trim();
-  const headerLine = cleanBlock
-    ? `${fullTitle} | Bloc ${cleanBlock}`
-    : fullTitle;
+export function buildVintedDescription(data: AnalyzedCardData): string {
+  const title = data.title.trim();
+  const blocFr = data.bloc_fr.trim();
+  const serieFr = data.serie_fr.trim();
+  const rareteFr = data.rarete_fr.trim() || "officielle";
+  const versionFr = data.version_fr.trim() || "française";
+  const foreignSentence = data.foreign_sentence.trim();
 
+  const headerLine = blocFr ? `${title} | Bloc ${blocFr}` : title;
   const contactLine =
     "N'hésitez pas à m'envoyer un message si vous voulez plus de photos de la carte.";
   const sortingIntroLine =
     "Retrouvez mes autres cartes triées par bloc et par série :";
 
-  const blockHashtag = buildBlockHashtag(data.block);
-  const seriesHashtag = buildSeriesHashtag(data.series);
-  const footerLine = buildFooterWithBlockAbbreviations(data.block);
+  const blockHashtag = buildBlockHashtag(blocFr);
+  const seriesHashtag = buildSeriesHashtag(serieFr);
+  const blocAbbrev = getBlockAbbreviation(blocFr);
+
+  const baseFooter = `Carte Pokémon ${rareteFr} à l'unité idéale pour compléter votre collection Pokémon TCG (${blocAbbrev}), en version ${versionFr} authentique.`;
+  const footerLine = foreignSentence
+    ? `${baseFooter} ${foreignSentence}`
+    : baseFooter;
 
   const lines: string[] = [headerLine, "", contactLine, "", sortingIntroLine];
   if (blockHashtag) lines.push(blockHashtag);
   if (seriesHashtag) lines.push(seriesHashtag);
-  if (footerLine) {
-    lines.push("", footerLine);
-  }
+  lines.push("", footerLine);
 
   return lines.join("\n");
 }

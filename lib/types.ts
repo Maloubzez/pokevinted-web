@@ -1,16 +1,12 @@
 export type CardStatus = "pending" | "analyzing" | "done" | "error";
 
-export type AnalysisConfidence = "high" | "medium" | "low";
-
 export interface AnalyzedCardData {
-  cardName: string;
-  originalCardName: string;
-  cardNumber: string;
-  series: string;
-  originalSeries: string;
-  block: string;
-  language: string;
-  confidence: AnalysisConfidence;
+  title: string;
+  bloc_fr: string;
+  serie_fr: string;
+  rarete_fr: string;
+  version_fr: string;
+  foreign_sentence: string;
 }
 
 export interface CardItem {
@@ -28,16 +24,7 @@ export interface CardItem {
   descriptionCopied: boolean;
 }
 
-export interface AnalyzeApiSuccessResponse {
-  cardName: string;
-  originalCardName: string;
-  cardNumber: string;
-  series: string;
-  originalSeries: string;
-  block: string;
-  language: string;
-  confidence: AnalysisConfidence;
-}
+export type AnalyzeApiSuccessResponse = AnalyzedCardData;
 
 export interface AnalyzeApiErrorResponse {
   error: string;

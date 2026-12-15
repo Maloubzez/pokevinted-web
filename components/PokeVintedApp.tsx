@@ -486,7 +486,7 @@ export function PokeVintedApp() {
         imageUrl={zoomedCard?.previewUrl ?? null}
         caption={zoomedCard?.title || zoomedCard?.fileName}
         subcaption={
-          zoomedCard?.analysis ? `Bloc ${zoomedCard.analysis.block}` : undefined
+          zoomedCard?.analysis ? `Bloc ${zoomedCard.analysis.bloc_fr}` : undefined
         }
         onClose={() => setZoomedCard(null)}
       />
