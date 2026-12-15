@@ -8,6 +8,7 @@ import {
   markModelUnavailable,
   MODEL_404_COOLDOWN_MS,
   MODEL_TRANSIENT_COOLDOWN_MS,
+  serializeErrorForLog,
 } from "@/lib/gemini-models";
 import type {
   AnalysisConfidence,
@@ -80,6 +81,12 @@ const RESPONSE_SCHEMA = {
   required: ["cardName", "series", "block", "confidence"],
 };
 
+const STRUCTURED_USER_PROMPT =
+  "Identifie cette carte Pokémon (nom exact en français, série/extension exacte en français et bloc exact en français) au format JSON demandé.";
+
+const RAW_JSON_USER_PROMPT =
+  'Identifie cette carte Pokémon et réponds UNIQUEMENT par un objet JSON brut valide (sans balises Markdown, sans texte avant ni après) au format exact : {"cardName": "...", "series": "...", "block": "...", "confidence": "high" | "medium" | "low"}.';
+
 interface AnalyzeRequestBody {
   imageBase64?: unknown;
   mimeType?: unknown;
@@ -92,13 +99,38 @@ function normalizeConfidence(value: unknown): AnalysisConfidence {
   return "medium";
 }
 
+function parseJsonResponse(rawText: string): Partial<AnalyzeApiSuccessResponse> | null {
+  const cleaned = rawText
+    .trim()
+    .replace(/^```(?:json)?\s*/i, "")
+    .replace(/\s*```$/i, "")
+    .trim();
+
+  try {
+    return JSON.parse(cleaned) as Partial<AnalyzeApiSuccessResponse>;
+  } catch {
+    const start = cleaned.indexOf("{");
+    const end = cleaned.lastIndexOf("}");
+    if (start >= 0 && end > start) {
+      try {
+        return JSON.parse(
+          cleaned.slice(start, end + 1)
+        ) as Partial<AnalyzeApiSuccessResponse>;
+      } catch {
+        return null;
+      }
+    }
+    return null;
+  }
+}
+
 async function callModelWithTimeout(
   ai: GoogleGenAI,
   model: string,
   mimeType: string,
   imageBase64: string,
   timeoutMs: number,
-  disableThinking: boolean
+  useStructuredSchema: boolean
 ) {
   const controller = new AbortController();
   const timer = setTimeout(() => {
@@ -118,16 +150,19 @@ async function callModelWithTimeout(
           },
         },
         {
-          text: "Identifie cette carte Pokémon (nom exact en français, série/extension exacte en français et bloc exact en français) au format JSON demandé.",
+          text: useStructuredSchema ? STRUCTURED_USER_PROMPT : RAW_JSON_USER_PROMPT,
         },
       ],
       config: {
         abortSignal: controller.signal,
         systemInstruction: SYSTEM_PROMPT,
         temperature: 0.1,
-        responseMimeType: "application/json",
-        responseSchema: RESPONSE_SCHEMA,
-        ...(disableThinking ? { thinkingConfig: { thinkingBudget: 0 } } : {}),
+        ...(useStructuredSchema
+          ? {
+              responseMimeType: "application/json",
+              responseSchema: RESPONSE_SCHEMA,
+            }
+          : {}),
       },
     });
   } finally {
@@ -232,14 +267,21 @@ export async function POST(
         );
       } catch (firstErr: unknown) {
         const firstInfo = inspectGeminiError(firstErr);
-        // Some non-thinking models reject `thinkingConfig`; retry immediately once without it
-        if (firstInfo.isThinkingUnsupported) {
+        // If this model rejects responseSchema / responseMimeType with 400, retry once asking for raw JSON
+        if (firstInfo.isInvalidArgument && !firstInfo.isAuthError) {
+          console.warn(
+            `[PokéVinted /api/analyze] Modèle "${model}" a rejeté responseSchema (400), nouvelle tentative en JSON brut : ${serializeErrorForLog(firstErr)}`
+          );
+          const retryRemainingMs = TOTAL_ROUTE_BUDGET_MS - (Date.now() - routeStartMs);
+          if (retryRemainingMs < 2_500) {
+            throw firstErr;
+          }
           response = await callModelWithTimeout(
             ai,
             model,
             mimeType,
             imageBase64,
-            attemptTimeoutMs,
+            Math.min(MODEL_REQUEST_TIMEOUT_MS, retryRemainingMs),
             false
           );
         } else {
@@ -254,10 +296,8 @@ export async function POST(
         continue;
       }
 
-      let parsed: Partial<AnalyzeApiSuccessResponse>;
-      try {
-        parsed = JSON.parse(rawText) as Partial<AnalyzeApiSuccessResponse>;
-      } catch {
+      const parsed = parseJsonResponse(rawText);
+      if (!parsed) {
         lastErrorStatus = 502;
         lastErrorMessage = `Format JSON inattendu retourné par le modèle ${model}.`;
         continue;
@@ -287,13 +327,13 @@ export async function POST(
       });
     } catch (err: unknown) {
       const errorInfo = inspectGeminiError(err);
+      const serializedErr = serializeErrorForLog(err);
       lastErrorStatus = errorInfo.status;
       lastErrorMessage = errorInfo.message;
 
       if (errorInfo.isAuthError) {
         console.error(
-          `[PokéVinted /api/analyze] Erreur d'authentification Gemini (${model}) :`,
-          errorInfo.message
+          `[PokéVinted /api/analyze] Erreur d'authentification Gemini (${model}) : ${serializedErr}`
         );
         return NextResponse.json(
           { error: `Erreur clé API Gemini (${model}) : ${errorInfo.message}` },
@@ -308,14 +348,13 @@ export async function POST(
           markModelUnavailable(apiKey, model, MODEL_TRANSIENT_COOLDOWN_MS);
         }
         console.warn(
-          `[PokéVinted /api/analyze] Modèle "${model}" en échec (${errorInfo.status}), passage au modèle suivant : ${errorInfo.message}`
+          `[PokéVinted /api/analyze] Modèle "${model}" en échec (${errorInfo.status}), passage au modèle suivant : ${serializedErr}`
         );
         continue;
       }
 
       console.error(
-        `[PokéVinted /api/analyze] Erreur non récupérable sur "${model}" :`,
-        err
+        `[PokéVinted /api/analyze] Erreur non récupérable sur "${model}" : ${serializedErr}`
       );
       return NextResponse.json(
         { error: `Erreur Gemini (${model}) : ${errorInfo.message}` },

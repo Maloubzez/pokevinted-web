@@ -289,7 +289,25 @@ export interface ApiErrorInfo {
   isAuthError: boolean;
   isNotFound: boolean;
   isTimeoutOrOverloaded: boolean;
-  isThinkingUnsupported: boolean;
+  isInvalidArgument: boolean;
+}
+
+/**
+ * Serializes an error completely (including non-enumerable Error fields) without truncation for server logs.
+ */
+export function serializeErrorForLog(err: unknown): string {
+  try {
+    if (err instanceof Error) {
+      const ownProps: Record<string, unknown> = {};
+      for (const key of Object.getOwnPropertyNames(err)) {
+        ownProps[key] = (err as unknown as Record<string, unknown>)[key];
+      }
+      return JSON.stringify(ownProps);
+    }
+    return JSON.stringify(err);
+  } catch {
+    return String(err);
+  }
 }
 
 /**
@@ -358,13 +376,14 @@ export function inspectGeminiError(err: unknown): ApiErrorInfo {
       isAuthError: true,
       isNotFound: false,
       isTimeoutOrOverloaded: false,
-      isThinkingUnsupported: false,
+      isInvalidArgument: false,
     };
   }
 
-  const isThinkingUnsupported =
-    status === 400 &&
-    (lowered.includes("thinking") || lowered.includes("thinking_budget"));
+  const isInvalidArgument =
+    status === 400 ||
+    lowered.includes("invalid_argument") ||
+    lowered.includes("invalid argument");
 
   const isNotFound =
     status === 404 ||
@@ -407,6 +426,8 @@ export function inspectGeminiError(err: unknown): ApiErrorInfo {
     status = 404;
   } else if (isQuotaOrRateLimit && status === 500) {
     status = 429;
+  } else if (isInvalidArgument && status === 500) {
+    status = 400;
   } else if (isTimeout && status === 500) {
     status = 504;
   } else if (isOverloaded && status === 500) {
@@ -416,10 +437,11 @@ export function inspectGeminiError(err: unknown): ApiErrorInfo {
   return {
     status,
     message: isTimeout && !detailedMessage ? "Délai d'attente dépassé (25s)." : detailedMessage,
-    shouldFallback: isNotFound || isQuotaOrRateLimit || isTransientServer,
+    shouldFallback:
+      isNotFound || isQuotaOrRateLimit || isTransientServer || isInvalidArgument,
     isAuthError: false,
     isNotFound,
     isTimeoutOrOverloaded,
-    isThinkingUnsupported,
+    isInvalidArgument,
   };
 }
