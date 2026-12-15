@@ -23,9 +23,6 @@ interface ListingCardProps {
   onZoom: (card: CardItem) => void;
   onRetry: (id: string) => void;
   onRemove: (id: string) => void;
-  onResetTemplate: (id: string) => void;
-  onUpdateTitle: (id: string, value: string) => void;
-  onUpdateDescription: (id: string, value: string) => void;
   onMarkTitleCopied: (id: string) => void;
   onMarkDescriptionCopied: (id: string) => void;
 }
@@ -63,9 +60,6 @@ export function ListingCard({
   onZoom,
   onRetry,
   onRemove,
-  onResetTemplate,
-  onUpdateTitle,
-  onUpdateDescription,
   onMarkTitleCopied,
   onMarkDescriptionCopied,
 }: ListingCardProps) {
@@ -163,13 +157,13 @@ export function ListingCard({
             {card.status === "done" && card.analysis?.confidence === "low" && (
               <div className="inline-flex items-start gap-1.5 rounded-lg bg-amber-500/10 border border-amber-500/20 px-2.5 py-1.5 text-[11px] text-amber-300 leading-snug">
                 <AlertTriangle className="h-3.5 w-3.5 shrink-0 mt-0.5" />
-                <span>Photo peu nette : vérifiez le nom et la série.</span>
+                <span>Photo peu nette : vérifiez la série identifiée.</span>
               </div>
             )}
           </div>
         </div>
 
-        {/* Right column: listing editor or status state */}
+        {/* Right column: read-only listing preview + large copy buttons */}
         <div className="flex-1 min-w-0 flex flex-col justify-between gap-4">
           {/* Card top utility bar */}
           <div className="flex items-center justify-between gap-2 border-b border-white/[0.06] pb-2.5">
@@ -202,19 +196,6 @@ export function ListingCard({
             </div>
 
             <div className="flex items-center gap-1.5 shrink-0">
-              {card.status === "done" &&
-                (card.isTitleEdited || card.isDescriptionEdited) && (
-                  <button
-                    type="button"
-                    onClick={() => onResetTemplate(card.id)}
-                    title="Réappliquer le format automatique"
-                    className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium text-slate-400 hover:bg-white/[0.06] hover:text-slate-200 transition-colors cursor-pointer"
-                  >
-                    <RotateCcw className="h-3.5 w-3.5" />
-                    <span className="hidden sm:inline">Modèle auto</span>
-                  </button>
-                )}
-
               {card.status === "done" && (
                 <button
                   type="button"
@@ -271,8 +252,8 @@ export function ListingCard({
                 Identification de la carte, série et bloc en cours…
               </div>
               <div className="space-y-2.5 animate-pulse">
-                <div className="h-10 w-full rounded-xl bg-white/[0.05]" />
-                <div className="h-36 w-full rounded-xl bg-white/[0.04]" />
+                <div className="h-11 w-full rounded-xl bg-white/[0.05]" />
+                <div className="h-40 w-full rounded-xl bg-white/[0.04]" />
               </div>
             </div>
           )}
@@ -300,19 +281,16 @@ export function ListingCard({
             </div>
           )}
 
-          {/* Done state: editable Title + Description + Copy buttons */}
+          {/* Done state: read-only Title + Description + large Copy buttons */}
           {card.status === "done" && (
             <div className="space-y-4">
-              {/* Title block */}
-              <div className="space-y-1.5">
+              {/* Read-only Title block */}
+              <div className="space-y-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
-                    <label
-                      htmlFor={`title-input-${card.id}`}
-                      className="text-xs font-semibold uppercase tracking-wider text-slate-400"
-                    >
+                    <span className="text-xs font-semibold uppercase tracking-wider text-slate-400">
                       Titre Vinted
-                    </label>
+                    </span>
                     {card.titleCopied && (
                       <span className="inline-flex items-center gap-1 rounded-md bg-teal-500/15 px-2 py-0.5 text-[11px] font-semibold text-teal-300">
                         <Check className="h-3 w-3" />
@@ -320,51 +298,44 @@ export function ListingCard({
                       </span>
                     )}
                   </div>
-
-                  <button
-                    type="button"
-                    onClick={handleCopyTitle}
-                    className={`inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-all cursor-pointer ${
-                      titleJustCopied
-                        ? "bg-teal-500 text-slate-950"
-                        : card.titleCopied
-                          ? "bg-white/[0.06] hover:bg-white/[0.11] text-slate-200 border border-white/[0.08]"
-                          : "bg-teal-600 hover:bg-teal-500 text-white"
-                    }`}
-                  >
-                    {titleJustCopied ? (
-                      <>
-                        <Check className="h-3.5 w-3.5" />
-                        Copié !
-                      </>
-                    ) : (
-                      <>
-                        <Copy className="h-3.5 w-3.5" />
-                        Copier le titre
-                      </>
-                    )}
-                  </button>
                 </div>
 
-                <input
-                  id={`title-input-${card.id}`}
-                  type="text"
-                  value={card.title}
-                  onChange={(e) => onUpdateTitle(card.id, e.target.value)}
-                  className="pv-input w-full rounded-xl px-3.5 py-2.5 text-sm font-semibold text-slate-100"
-                />
+                <div className="rounded-xl bg-[#0b0e14] border border-white/[0.08] px-3.5 py-3 text-sm sm:text-[15px] font-semibold text-slate-100 select-all break-words">
+                  {card.title}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={handleCopyTitle}
+                  className={`w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-xl px-5 py-2.5 text-sm font-semibold transition-all cursor-pointer active:scale-[0.99] ${
+                    titleJustCopied
+                      ? "bg-teal-400 text-slate-950"
+                      : card.titleCopied
+                        ? "bg-white/[0.07] hover:bg-white/[0.12] text-slate-100 border border-white/[0.1]"
+                        : "bg-teal-600 hover:bg-teal-500 text-white shadow-sm"
+                  }`}
+                >
+                  {titleJustCopied ? (
+                    <>
+                      <Check className="h-4 w-4" />
+                      Copié !
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="h-4 w-4" />
+                      Copier le titre
+                    </>
+                  )}
+                </button>
               </div>
 
-              {/* Description block */}
-              <div className="space-y-1.5">
+              {/* Read-only Description block */}
+              <div className="space-y-2 pt-1 border-t border-white/[0.05]">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
-                    <label
-                      htmlFor={`desc-input-${card.id}`}
-                      className="text-xs font-semibold uppercase tracking-wider text-slate-400"
-                    >
+                    <span className="text-xs font-semibold uppercase tracking-wider text-slate-400">
                       Description complète
-                    </label>
+                    </span>
                     {card.descriptionCopied && (
                       <span className="inline-flex items-center gap-1 rounded-md bg-teal-500/15 px-2 py-0.5 text-[11px] font-semibold text-teal-300">
                         <Check className="h-3 w-3" />
@@ -372,39 +343,35 @@ export function ListingCard({
                       </span>
                     )}
                   </div>
-
-                  <button
-                    type="button"
-                    onClick={handleCopyDescription}
-                    className={`inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-all cursor-pointer ${
-                      descJustCopied
-                        ? "bg-teal-500 text-slate-950"
-                        : card.descriptionCopied
-                          ? "bg-white/[0.06] hover:bg-white/[0.11] text-slate-200 border border-white/[0.08]"
-                          : "bg-teal-600 hover:bg-teal-500 text-white"
-                    }`}
-                  >
-                    {descJustCopied ? (
-                      <>
-                        <Check className="h-3.5 w-3.5" />
-                        Copié !
-                      </>
-                    ) : (
-                      <>
-                        <Copy className="h-3.5 w-3.5" />
-                        Copier la description
-                      </>
-                    )}
-                  </button>
                 </div>
 
-                <textarea
-                  id={`desc-input-${card.id}`}
-                  rows={9}
-                  value={card.description}
-                  onChange={(e) => onUpdateDescription(card.id, e.target.value)}
-                  className="pv-input w-full rounded-xl px-3.5 py-3 text-sm leading-relaxed text-slate-200 resize-y"
-                />
+                <div className="rounded-xl bg-[#0b0e14] border border-white/[0.08] px-3.5 py-3 text-sm leading-relaxed text-slate-200 whitespace-pre-line select-all break-words">
+                  {card.description}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={handleCopyDescription}
+                  className={`w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-xl px-5 py-2.5 text-sm font-semibold transition-all cursor-pointer active:scale-[0.99] ${
+                    descJustCopied
+                      ? "bg-teal-400 text-slate-950"
+                      : card.descriptionCopied
+                        ? "bg-white/[0.07] hover:bg-white/[0.12] text-slate-100 border border-white/[0.1]"
+                        : "bg-teal-600 hover:bg-teal-500 text-white shadow-sm"
+                  }`}
+                >
+                  {descJustCopied ? (
+                    <>
+                      <Check className="h-4 w-4" />
+                      Copié !
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="h-4 w-4" />
+                      Copier la description
+                    </>
+                  )}
+                </button>
               </div>
             </div>
           )}

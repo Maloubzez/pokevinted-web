@@ -1,13 +1,9 @@
-import type { AnalyzedCardData, PokeVintedSettings } from "./types";
+import type { AnalyzedCardData } from "./types";
 
-export const SETTINGS_STORAGE_KEY = "pokevinted_settings_v1";
+export const HASHTAG_PREFIX = "kelian08";
 
-export const DEFAULT_SETTINGS: PokeVintedSettings = {
-  footerKeywords:
-    "Carte Pokémon officielle, envoi rapide et soigné sous sleeve et toploader. #pokemon #cartepokemon #tcgpokemon #pokemonfr #collectionpokemon",
-  blockHashtagPrefix: "kelian08",
-  seriesHashtagPrefix: "kelian02",
-};
+export const FIXED_FOOTER_KEYWORDS =
+  "Carte Pokémon officielle, envoi rapide et soigné sous sleeve et toploader. #pokemon #cartepokemon #tcgpokemon #pokemonfr #collectionpokemon";
 
 const BLOCK_ABBREVIATIONS_MAP: Record<string, readonly string[]> = {
   ecarlateetviolet: ["#ev", "#sv", "#ecarlateetviolet"],
@@ -41,14 +37,15 @@ const BLOCK_ABBREVIATIONS_MAP: Record<string, readonly string[]> = {
   neo: ["#neo", "#wizards", "#wotc"],
   ecard: ["#ecard", "#wizards", "#wotc"],
   gym: ["#gym", "#wizards", "#wotc"],
+  promo: ["#promo", "#cartepromo"],
 };
 
 /**
- * Normalizes a French Pokémon series, block, or prefix for hashtag generation:
+ * Normalizes a French Pokémon series or block for hashtag generation:
  * - Converts "&" to "et" (e.g. "Noir & Blanc" -> "noiretblanc")
  * - Expands French ligatures (œ -> oe, æ -> ae)
  * - Strips diacritics/accents via Unicode NFD
- * - Lowercases and removes all spaces and non-alphanumeric characters
+ * - Lowercases and removes all spaces, hyphens, and non-alphanumeric characters
  */
 export function normalizeForHashtag(value: string): string {
   return value
@@ -64,10 +61,6 @@ export function normalizeForHashtag(value: string): string {
 export function normalizeLanguageCode(language?: string): string {
   const cleaned = (language ?? "").trim().toUpperCase();
   return cleaned || "FR";
-}
-
-export function isForeignLanguage(language?: string): boolean {
-  return normalizeLanguageCode(language) !== "FR";
 }
 
 function formatBilingualLabel(
@@ -93,9 +86,7 @@ function formatBilingualLabel(
 /**
  * Generates the exact Vinted title:
  * - FR: `[Nom de la carte] [Numéro] - [Série]`
- *   (e.g. `Dracaufeu ex 125/197 - Flammes Obsidiennes`)
  * - Foreign: `[Nom d'origine / Nom FR] [Numéro] - [Série d'origine / Série FR] [LANG]`
- *   (e.g. `Charizard ex / Dracaufeu ex 125/197 - Obsidian Flames / Flammes Obsidiennes [EN]`)
  */
 export function buildVintedTitle(
   data: Pick<
@@ -128,31 +119,25 @@ export function buildVintedTitle(
 }
 
 /**
- * Generates the custom block hashtag: `#[blockPrefix][nomdubloc]` (e.g. `#kelian08ecarlateetviolet`)
+ * Generates the custom block hashtag using the fixed `kelian08` prefix (e.g. `#kelian08xy`).
  */
-export function buildBlockHashtag(block: string, blockPrefix: string): string {
-  const cleanPrefix = normalizeForHashtag(blockPrefix);
+export function buildBlockHashtag(block: string): string {
   const normalizedBlock = normalizeForHashtag(block);
   if (!normalizedBlock) return "";
-  return `#${cleanPrefix}${normalizedBlock}`;
+  return `#${HASHTAG_PREFIX}${normalizedBlock}`;
 }
 
 /**
- * Generates the custom series hashtag: `#[seriesPrefix][nomdelaserie]` (e.g. `#kelian02flammesobsidiennes`)
+ * Generates the custom series hashtag using the fixed `kelian08` prefix (e.g. `#kelian08primochoc`).
  */
-export function buildSeriesHashtag(
-  series: string,
-  seriesPrefix: string
-): string {
-  const cleanPrefix = normalizeForHashtag(seriesPrefix);
+export function buildSeriesHashtag(series: string): string {
   const normalizedSeries = normalizeForHashtag(series);
   if (!normalizedSeries) return "";
-  return `#${cleanPrefix}${normalizedSeries}`;
+  return `#${HASHTAG_PREFIX}${normalizedSeries}`;
 }
 
 /**
- * Returns standard Vinted abbreviation hashtags for the detected Pokémon TCG block
- * (e.g. Écarlate et Violet -> `#ev #sv #ecarlateetviolet`).
+ * Returns standard Vinted abbreviation hashtags for the detected Pokémon TCG block.
  */
 export function getBlockAbbreviations(block: string): string[] {
   const normalized = normalizeForHashtag(block);
@@ -173,14 +158,10 @@ export function getBlockAbbreviations(block: string): string[] {
 }
 
 /**
- * Appends the detected block's abbreviation hashtags to the user's fixed footer keywords
- * without duplicating tags already present in the footer.
+ * Builds the fixed footer keywords line, automatically appending detected block abbreviations without duplicates.
  */
-export function buildFooterWithBlockAbbreviations(
-  footerKeywords: string,
-  block: string
-): string {
-  const baseFooter = footerKeywords.trim();
+export function buildFooterWithBlockAbbreviations(block: string): string {
+  const baseFooter = FIXED_FOOTER_KEYWORDS.trim();
   const abbrevTags = getBlockAbbreviations(block);
   if (abbrevTags.length === 0) return baseFooter;
 
@@ -195,9 +176,7 @@ export function buildFooterWithBlockAbbreviations(
   );
 
   if (missingTags.length === 0) return baseFooter;
-  return baseFooter
-    ? `${baseFooter} ${missingTags.join(" ")}`
-    : missingTags.join(" ");
+  return `${baseFooter} ${missingTags.join(" ")}`;
 }
 
 /**
@@ -209,7 +188,7 @@ export function buildFooterWithBlockAbbreviations(
  *
  * Retrouvez mes autres cartes triées par bloc et par série :
  * #kelian08[nomdubloc]
- * #kelian02[nomdelaserie]
+ * #kelian08[nomdelaserie]
  *
  * [Bloc de mots-clés fixe de fin d'annonce, incluant automatiquement les abréviations du bloc détecté]
  * ```
@@ -224,8 +203,7 @@ export function buildVintedDescription(
     | "originalSeries"
     | "block"
     | "language"
-  >,
-  settings: PokeVintedSettings
+  >
 ): string {
   const fullTitle = buildVintedTitle(data);
   const cleanBlock = data.block.trim();
@@ -238,19 +216,9 @@ export function buildVintedDescription(
   const sortingIntroLine =
     "Retrouvez mes autres cartes triées par bloc et par série :";
 
-  const blockHashtag = buildBlockHashtag(
-    data.block,
-    settings.blockHashtagPrefix
-  );
-  const seriesHashtag = buildSeriesHashtag(
-    data.series,
-    settings.seriesHashtagPrefix
-  );
-
-  const footerLine = buildFooterWithBlockAbbreviations(
-    settings.footerKeywords,
-    data.block
-  );
+  const blockHashtag = buildBlockHashtag(data.block);
+  const seriesHashtag = buildSeriesHashtag(data.series);
+  const footerLine = buildFooterWithBlockAbbreviations(data.block);
 
   const lines: string[] = [headerLine, "", contactLine, "", sortingIntroLine];
   if (blockHashtag) lines.push(blockHashtag);

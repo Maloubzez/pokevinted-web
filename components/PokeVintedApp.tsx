@@ -1,107 +1,24 @@
 "use client";
 
-import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  useSyncExternalStore,
-} from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Layers, Sparkles } from "lucide-react";
 import { compressImageForAnalysis } from "@/lib/image-compression";
 import {
   buildVintedDescription,
   buildVintedTitle,
-  DEFAULT_SETTINGS,
-  SETTINGS_STORAGE_KEY,
 } from "@/lib/listing-formatter";
 import type {
   AnalyzeApiErrorResponse,
   AnalyzeApiSuccessResponse,
   CardItem,
-  PokeVintedSettings,
 } from "@/lib/types";
 import { ImageLightbox } from "./ImageLightbox";
 import { ListingCard } from "./ListingCard";
-import { SettingsPanel } from "./SettingsPanel";
 import { UploadZone } from "./UploadZone";
 
 const MAX_CONCURRENT_REQUESTS = 1;
 
 type FilterMode = "all" | "to_post" | "copied" | "errors";
-
-const settingsListeners = new Set<() => void>();
-let cachedRawSettings: string | null = null;
-let cachedParsedSettings: PokeVintedSettings = DEFAULT_SETTINGS;
-
-function subscribeSettings(listener: () => void): () => void {
-  settingsListeners.add(listener);
-  const handleStorage = (event: StorageEvent) => {
-    if (event.key === SETTINGS_STORAGE_KEY || event.key === null) {
-      listener();
-    }
-  };
-  window.addEventListener("storage", handleStorage);
-  return () => {
-    settingsListeners.delete(listener);
-    window.removeEventListener("storage", handleStorage);
-  };
-}
-
-function getSettingsSnapshot(): PokeVintedSettings {
-  try {
-    const raw = window.localStorage.getItem(SETTINGS_STORAGE_KEY);
-    if (raw === cachedRawSettings) {
-      return cachedParsedSettings;
-    }
-    cachedRawSettings = raw;
-    if (!raw) {
-      cachedParsedSettings = DEFAULT_SETTINGS;
-      return cachedParsedSettings;
-    }
-    const parsed = JSON.parse(raw) as Partial<PokeVintedSettings> & {
-      hashtagPrefix?: string;
-    };
-    cachedParsedSettings = {
-      footerKeywords:
-        typeof parsed.footerKeywords === "string"
-          ? parsed.footerKeywords
-          : DEFAULT_SETTINGS.footerKeywords,
-      blockHashtagPrefix:
-        typeof parsed.blockHashtagPrefix === "string"
-          ? parsed.blockHashtagPrefix
-          : typeof parsed.hashtagPrefix === "string"
-            ? parsed.hashtagPrefix
-            : DEFAULT_SETTINGS.blockHashtagPrefix,
-      seriesHashtagPrefix:
-        typeof parsed.seriesHashtagPrefix === "string"
-          ? parsed.seriesHashtagPrefix
-          : DEFAULT_SETTINGS.seriesHashtagPrefix,
-    };
-    return cachedParsedSettings;
-  } catch {
-    return DEFAULT_SETTINGS;
-  }
-}
-
-function getServerSettingsSnapshot(): PokeVintedSettings {
-  return DEFAULT_SETTINGS;
-}
-
-function persistSettings(next: PokeVintedSettings): void {
-  try {
-    const serialized = JSON.stringify(next);
-    window.localStorage.setItem(SETTINGS_STORAGE_KEY, serialized);
-    cachedRawSettings = serialized;
-    cachedParsedSettings = next;
-  } catch {
-    cachedParsedSettings = next;
-  }
-  for (const listener of settingsListeners) {
-    listener();
-  }
-}
 
 function generateId(): string {
   if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
@@ -111,24 +28,14 @@ function generateId(): string {
 }
 
 export function PokeVintedApp() {
-  const settings = useSyncExternalStore(
-    subscribeSettings,
-    getSettingsSnapshot,
-    getServerSettingsSnapshot
-  );
   const [cards, setCards] = useState<CardItem[]>([]);
   const [filterMode, setFilterMode] = useState<FilterMode>("all");
   const [zoomedCard, setZoomedCard] = useState<CardItem | null>(null);
 
-  const settingsRef = useRef<PokeVintedSettings>(settings);
   const cardsRef = useRef<CardItem[]>(cards);
   const queueRef = useRef<string[]>([]);
   const activeWorkersRef = useRef(0);
   const runGenerationRef = useRef(0);
-
-  useEffect(() => {
-    settingsRef.current = settings;
-  }, [settings]);
 
   useEffect(() => {
     cardsRef.current = cards;
@@ -141,23 +48,6 @@ export function PokeVintedApp() {
         URL.revokeObjectURL(card.previewUrl);
       }
     };
-  }, []);
-
-  const handleSettingsChange = useCallback((nextSettings: PokeVintedSettings) => {
-    persistSettings(nextSettings);
-    settingsRef.current = nextSettings;
-    // Automatically propagate updated settings to analyzed cards not manually edited
-    setCards((prev) =>
-      prev.map((card) => {
-        if (card.status !== "done" || !card.analysis || card.isDescriptionEdited) {
-          return card;
-        }
-        return {
-          ...card,
-          description: buildVintedDescription(card.analysis, nextSettings),
-        };
-      })
-    );
   }, []);
 
   const handleFilesSelected = useCallback((fileList: FileList | File[]) => {
@@ -175,8 +65,6 @@ export function PokeVintedApp() {
       status: "pending",
       title: "",
       description: "",
-      isTitleEdited: false,
-      isDescriptionEdited: false,
       titleCopied: false,
       descriptionCopied: false,
     }));
@@ -232,12 +120,8 @@ export function PokeVintedApp() {
         throw new Error(message);
       }
 
-      const currentSettings = settingsRef.current;
       const generatedTitle = buildVintedTitle(payload);
-      const generatedDescription = buildVintedDescription(
-        payload,
-        currentSettings
-      );
+      const generatedDescription = buildVintedDescription(payload);
 
       setCards((prev) =>
         prev.map((c) =>
@@ -249,8 +133,6 @@ export function PokeVintedApp() {
                 analysis: payload,
                 title: generatedTitle,
                 description: generatedDescription,
-                isTitleEdited: false,
-                isDescriptionEdited: false,
               }
             : c
         )
@@ -380,39 +262,6 @@ export function PokeVintedApp() {
     setFilterMode("all");
   }, []);
 
-  const handleResetTemplate = useCallback((id: string) => {
-    setCards((prev) =>
-      prev.map((card) => {
-        if (card.id !== id || !card.analysis) return card;
-        return {
-          ...card,
-          title: buildVintedTitle(card.analysis),
-          description: buildVintedDescription(card.analysis, settingsRef.current),
-          isTitleEdited: false,
-          isDescriptionEdited: false,
-        };
-      })
-    );
-  }, []);
-
-  const handleUpdateTitle = useCallback((id: string, value: string) => {
-    setCards((prev) =>
-      prev.map((card) =>
-        card.id === id ? { ...card, title: value, isTitleEdited: true } : card
-      )
-    );
-  }, []);
-
-  const handleUpdateDescription = useCallback((id: string, value: string) => {
-    setCards((prev) =>
-      prev.map((card) =>
-        card.id === id
-          ? { ...card, description: value, isDescriptionEdited: true }
-          : card
-      )
-    );
-  }, []);
-
   const handleMarkTitleCopied = useCallback((id: string) => {
     setCards((prev) =>
       prev.map((card) =>
@@ -435,15 +284,12 @@ export function PokeVintedApp() {
     let analyzing = 0;
     let errors = 0;
     let copiedComplete = 0;
-    let toPost = 0;
 
     for (const card of cards) {
       if (card.status === "done") {
         analyzed += 1;
         if (card.titleCopied && card.descriptionCopied) {
           copiedComplete += 1;
-        } else {
-          toPost += 1;
         }
       } else if (card.status === "pending") {
         pending += 1;
@@ -461,7 +307,6 @@ export function PokeVintedApp() {
       analyzing,
       errors,
       copiedComplete,
-      toPost,
       isBatchRunning: analyzing > 0,
     };
   }, [cards]);
@@ -518,11 +363,6 @@ export function PokeVintedApp() {
       </header>
 
       <main className="mx-auto w-full max-w-5xl flex-1 px-4 py-5 sm:px-6 sm:py-7 space-y-5">
-        <SettingsPanel
-          settings={settings}
-          onChange={handleSettingsChange}
-        />
-
         <UploadZone
           totalCount={stats.total}
           analyzedCount={stats.analyzed}
@@ -594,9 +434,6 @@ export function PokeVintedApp() {
                       onZoom={setZoomedCard}
                       onRetry={handleRetryCard}
                       onRemove={handleRemoveCard}
-                      onResetTemplate={handleResetTemplate}
-                      onUpdateTitle={handleUpdateTitle}
-                      onUpdateDescription={handleUpdateDescription}
                       onMarkTitleCopied={handleMarkTitleCopied}
                       onMarkDescriptionCopied={handleMarkDescriptionCopied}
                     />
@@ -640,7 +477,7 @@ export function PokeVintedApp() {
         imageUrl={zoomedCard?.previewUrl ?? null}
         caption={zoomedCard?.title || zoomedCard?.fileName}
         subcaption={
-          zoomedCard?.analysis ? `Bloc : ${zoomedCard.analysis.block}` : undefined
+          zoomedCard?.analysis ? `Bloc ${zoomedCard.analysis.block}` : undefined
         }
         onClose={() => setZoomedCard(null)}
       />

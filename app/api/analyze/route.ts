@@ -10,7 +10,11 @@ import {
   MODEL_TRANSIENT_COOLDOWN_MS,
   serializeErrorForLog,
 } from "@/lib/gemini-models";
-import { validateAndCorrectOfficialSet } from "@/lib/pokemon-sets";
+import {
+  OFFICIAL_POKEMON_BLOCKS_LIST,
+  OFFICIAL_POKEMON_SERIES,
+  validateAndCorrectOfficialSet,
+} from "@/lib/pokemon-sets";
 import type {
   AnalysisConfidence,
   AnalyzeApiErrorResponse,
@@ -33,33 +37,22 @@ const ALLOWED_MIME_TYPES = new Set([
 const MAX_BASE64_LENGTH = 5_500_000; // ~4 MB decoded
 
 const SYSTEM_PROMPT = `Tu es un expert absolu du Jeu de Cartes à Collectionner Pokémon (JCC / TCG Pokémon) en français et à l'international.
-Tu ne dois JAMAIS inventer ou deviner au hasard une série : tu dois d'abord observer et transcrire factuellement le bas de la carte dans "observedDetails", puis en déduire la série et le bloc exacts.
+Tu ne dois JAMAIS inventer une série : tu dois d'abord analyser le bas de la carte dans "observedDetails" (dénominateur exact du numéro, symbole d'extension et année de copyright), puis choisir la série et le bloc exacts UNIQUEMENT parmi les valeurs autorisées de l'enum.
 
-Règles strictes (à suivre dans l'ordre exact des champs JSON) :
-1. observedDetails : AVANT de choisir la série ou le bloc, décris factuellement et brièvement ce que tu lis en bas de la carte :
-   - Forme exacte du symbole d'extension (ou code 3 lettres en bas à gauche ex: OBF, MEW, SVI, PAL, PAR, SSP, PRE, EVS, LOR, SIT, CRZ)
-   - Année de copyright exacte tout en bas (ex: "©2023 Pokémon", "©2015 Pokémon", "©2010 Pokémon", "©1999 Wizards")
-   - Numéro complet et dénominateur exact /XXX (ex: "125/197", "40/90", "12/160", "SWSH039")
+Règles strictes (dans l'ordre exact des champs JSON) :
+1. observedDetails : AVANT de choisir la série ou le bloc, transcris factuellement ce que tu vois en bas de la carte :
+   - Le dénominateur EXACT du numéro (ex: "/102", "/160", "/198", "/90", "/197", "/165", ou préfixe promo "SWSH039", "SVP044")
+   - La forme exacte du symbole d'extension en bas de la carte (ou le code 3 lettres en bas à gauche ex: OBF, MEW, SVI, PAL, PAR, SSP, PRE, EVS, LOR, SIT, CRZ)
+   - L'année de copyright exacte tout en bas (ex: "©1999 Wizards", "©2010 Pokémon", "©2015 Pokémon", "©2023 Pokémon")
 2. language : Code langue ISO en MAJUSCULES d'après le texte imprimé sur la carte : "FR" (français), "EN" (anglais), "JP" (japonais), "DE" (allemand), "ES" (espagnol), "IT" (italien), "KO" (coréen), "ZH" (chinois), etc.
 3. cardName : Nom officiel EN FRANÇAIS de la carte (incluant sa mécanique/variante si présente : ex, EX, GX, V, VMAX, VSTAR, Niv.X, Turbo, Prime, Radieux, Escouade, M / Méga, etc.). Exemple : "Dracaufeu ex", "Pikachu VMAX", "Noctali ex". Ne mets PAS le numéro de carte ni les PV dans ce champ.
 4. originalCardName : Si language n'est PAS "FR", indique le nom exact imprimé sur la carte dans sa langue d'origine (ex: "Charizard ex" pour EN, "リザードンex" pour JP). Si "FR", renvoie "".
-5. cardNumber : Numéro EXACT inscrit en bas de la carte tel qu'imprimé (ex: "125/197", "40/90", "SWSH039", "TG05/TG30"). Renvoie "" uniquement si totalement illisible ou absent.
-6. series : Nom officiel EN FRANÇAIS de l'extension / série Pokémon, STRICTEMENT cohérent avec le symbole, l'année de copyright, le code 3 lettres et le dénominateur /XXX notés dans observedDetails (ex: /160 + ©2015 = "Primo-Choc", /90 + ©2010 = "Indomptable", /197 + OBF = "Flammes Obsidiennes", /165 + MEW = "151"). Ne préfixe PAS avec le nom du bloc (sauf pour le bloc EX ou les séries éponymes).
+5. cardNumber : Numéro EXACT inscrit en bas de la carte tel qu'imprimé (ex: "125/197", "40/90", "12/160", "SWSH039", "TG05/TG30"). Renvoie "" uniquement si totalement illisible ou absent.
+6. series : Sélectionne la série officielle française EXACTE dans l'enum autorisé, strictement cohérente avec le dénominateur /XXX, le symbole d'extension et l'année de copyright relevés dans observedDetails (ex: /102 + ©1999 = "Set de Base", /160 + ©2015 = "Primo-Choc", /90 + ©2010 = "Indomptable", /197 + OBF = "Flammes Obsidiennes", /198 + SVI = "Écarlate et Violet").
 7. originalSeries : Si language n'est PAS "FR", indique le nom officiel de cette série dans la langue d'origine (ex: "Obsidian Flames" pour EN). Si "FR", renvoie "".
-8. block : Nom officiel EN FRANÇAIS du bloc (ère) Pokémon correspondant exactement à cette série :
-   - "Wizards"
-   - "EX"
-   - "Diamant et Perle"
-   - "Platine"
-   - "HeartGold & SoulSilver"
-   - "L'Appel des Légendes"
-   - "Noir & Blanc"
-   - "XY"
-   - "Soleil et Lune"
-   - "Épée et Bouclier"
-   - "Écarlate et Violet"
-   - "Méga-Évolution"
-9. confidence : "high" si le symbole/code, le numéro et la série sont clairement lus, "medium" si un élément est légèrement flou, "low" si la photo est trop floue pour confirmer le bas de la carte.
+8. block : Sélectionne le bloc officiel français EXACT parmi les 12 valeurs de l'enum :
+   "Wizards", "EX", "Diamant et Perle", "Platine", "HeartGold SoulSilver", "Noir et Blanc", "XY", "Soleil et Lune", "Épée et Bouclier", "Écarlate et Violet", "Méga-Évolution", "Promo".
+9. confidence : "high" si le dénominateur, le symbole/code et la série sont clairement lus, "medium" si un élément est légèrement flou, "low" si la photo est trop floue pour confirmer le bas de la carte.
 
 Si plusieurs cartes sont visibles, analyse la carte principale au premier plan / au centre.`;
 
@@ -69,7 +62,7 @@ const RESPONSE_SCHEMA = {
     observedDetails: {
       type: Type.STRING,
       description:
-        "Observation factuelle du bas de la carte AVANT de conclure : forme du symbole d'extension, code 3 lettres éventuel (ex: OBF, MEW, EVS), année de copyright exacte (ex: ©2023 Pokémon) et dénominateur exact /XXX.",
+        "Observation factuelle du bas de la carte AVANT de choisir la série : dénominateur exact /XXX (ex: /102, /160, /198), forme du symbole d'extension ou code 3 lettres, et année de copyright exacte.",
     },
     language: {
       type: Type.STRING,
@@ -89,12 +82,13 @@ const RESPONSE_SCHEMA = {
     cardNumber: {
       type: Type.STRING,
       description:
-        "Numéro exact inscrit en bas de la carte (ex: 125/197, 40/90, SWSH039, TG05/TG30).",
+        "Numéro exact inscrit en bas de la carte (ex: 125/197, 40/90, 12/160, SWSH039, TG05/TG30).",
     },
     series: {
       type: Type.STRING,
+      enum: OFFICIAL_POKEMON_SERIES,
       description:
-        "Nom officiel en français de la série ou extension Pokémon cohérent avec observedDetails (ex: Flammes Obsidiennes, Primo-Choc, Indomptable, 151).",
+        "Série officielle française EXACTE choisie dans l'enum, cohérente avec le dénominateur /XXX, le symbole d'extension et l'année de copyright.",
     },
     originalSeries: {
       type: Type.STRING,
@@ -103,8 +97,9 @@ const RESPONSE_SCHEMA = {
     },
     block: {
       type: Type.STRING,
+      enum: OFFICIAL_POKEMON_BLOCKS_LIST,
       description:
-        "Nom officiel en français du bloc Pokémon correspondant exactement à la série (ex: Écarlate et Violet, XY, HeartGold & SoulSilver, Noir & Blanc).",
+        "Bloc officiel français EXACT parmi les 12 blocs autorisés dans l'enum.",
     },
     confidence: {
       type: Type.STRING,
@@ -202,7 +197,7 @@ async function callModelWithTimeout(
       config: {
         abortSignal: controller.signal,
         systemInstruction: SYSTEM_PROMPT,
-        temperature: 0.1,
+        temperature: 0,
         ...(useStructuredSchema
           ? {
               responseMimeType: "application/json",

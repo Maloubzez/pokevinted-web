@@ -13,12 +13,6 @@ export interface AnalyzedCardData {
   confidence: AnalysisConfidence;
 }
 
-export interface PokeVintedSettings {
-  footerKeywords: string;
-  blockHashtagPrefix: string;
-  seriesHashtagPrefix: string;
-}
-
 export interface CardItem {
   id: string;
   file: File;
@@ -30,8 +24,6 @@ export interface CardItem {
   analysis?: AnalyzedCardData;
   title: string;
   description: string;
-  isTitleEdited: boolean;
-  isDescriptionEdited: boolean;
   titleCopied: boolean;
   descriptionCopied: boolean;
 }

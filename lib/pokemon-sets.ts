@@ -9,9 +9,26 @@ function normalizeKey(value: string): string {
     .replace(/[^a-z0-9]/g, "");
 }
 
+export const OFFICIAL_POKEMON_BLOCKS = [
+  "Wizards",
+  "EX",
+  "Diamant et Perle",
+  "Platine",
+  "HeartGold SoulSilver",
+  "Noir et Blanc",
+  "XY",
+  "Soleil et Lune",
+  "Épée et Bouclier",
+  "Écarlate et Violet",
+  "Méga-Évolution",
+  "Promo",
+] as const;
+
+export type OfficialPokemonBlock = (typeof OFFICIAL_POKEMON_BLOCKS)[number];
+
 export interface OfficialPokemonSet {
   series: string;
-  block: string;
+  block: OfficialPokemonBlock;
   total: number;
   codes?: readonly string[];
   aliases?: readonly string[];
@@ -33,7 +50,6 @@ export const OFFICIAL_POKEMON_SETS: readonly OfficialPokemonSet[] = [
   { series: "Expedition", block: "Wizards", total: 165, aliases: ["Expédition", "Expedition Base Set"] },
   { series: "Aquapolis", block: "Wizards", total: 147 },
   { series: "Skyridge", block: "Wizards", total: 144 },
-  { series: "Promo Wizards", block: "Wizards", total: 53, aliases: ["Wizards Black Star Promos"] },
 
   // === EX ===
   { series: "EX Rubis & Saphir", block: "EX", total: 109, aliases: ["Rubis & Saphir", "Rubis et Saphir", "EX Rubis et Saphir"] },
@@ -52,7 +68,6 @@ export const OFFICIAL_POKEMON_SETS: readonly OfficialPokemonSet[] = [
   { series: "EX Gardiens de Cristal", block: "EX", total: 100, aliases: ["Gardiens de Cristal"] },
   { series: "EX Île des Dragons", block: "EX", total: 101, aliases: ["Île des Dragons", "Ile des Dragons"] },
   { series: "EX Gardiens du Pouvoir", block: "EX", total: 108, aliases: ["Gardiens du Pouvoir"] },
-  { series: "Promo Nintendo", block: "EX", total: 40, aliases: ["Nintendo Black Star Promos", "Promo EX"] },
 
   // === DIAMANT ET PERLE ===
   { series: "Diamant & Perle", block: "Diamant et Perle", total: 130, aliases: ["Diamant et Perle"] },
@@ -62,7 +77,6 @@ export const OFFICIAL_POKEMON_SETS: readonly OfficialPokemonSet[] = [
   { series: "Aube Majestueuse", block: "Diamant et Perle", total: 100, aliases: ["DP Aube Majestueuse"] },
   { series: "Éveil des Légendes", block: "Diamant et Perle", total: 146, aliases: ["DP Éveil des Légendes"] },
   { series: "Tempête", block: "Diamant et Perle", total: 100, aliases: ["DP Tempête"] },
-  { series: "Promo Diamant et Perle", block: "Diamant et Perle", total: 56, aliases: ["Promo DP", "DP Black Star Promos"] },
 
   // === PLATINE ===
   { series: "Platine", block: "Platine", total: 127 },
@@ -70,30 +84,26 @@ export const OFFICIAL_POKEMON_SETS: readonly OfficialPokemonSet[] = [
   { series: "Vainqueurs Suprêmes", block: "Platine", total: 147, aliases: ["Platine Vainqueurs Suprêmes"] },
   { series: "Arceus", block: "Platine", total: 99, aliases: ["Platine Arceus"] },
 
-  // === HEARTGOLD & SOULSILVER ===
-  { series: "HeartGold & SoulSilver", block: "HeartGold & SoulSilver", total: 123, aliases: ["HeartGold SoulSilver", "HGSS"] },
-  { series: "Déchaînement", block: "HeartGold & SoulSilver", total: 95, aliases: ["HGSS Déchaînement"] },
-  { series: "Indomptable", block: "HeartGold & SoulSilver", total: 90, aliases: ["HGSS Indomptable"] },
-  { series: "Triomphe", block: "HeartGold & SoulSilver", total: 102, aliases: ["HGSS Triomphe"] },
-  { series: "Promo HGSS", block: "HeartGold & SoulSilver", total: 25, aliases: ["Promo HeartGold & SoulSilver", "HGSS Black Star Promos"] },
+  // === HEARTGOLD SOULSILVER ===
+  { series: "HeartGold SoulSilver", block: "HeartGold SoulSilver", total: 123, aliases: ["HeartGold & SoulSilver", "HGSS"] },
+  { series: "Déchaînement", block: "HeartGold SoulSilver", total: 95, aliases: ["HGSS Déchaînement"] },
+  { series: "Indomptable", block: "HeartGold SoulSilver", total: 90, aliases: ["HGSS Indomptable"] },
+  { series: "Triomphe", block: "HeartGold SoulSilver", total: 102, aliases: ["HGSS Triomphe"] },
+  { series: "L'Appel des Légendes", block: "HeartGold SoulSilver", total: 95, aliases: ["Appel des Légendes"] },
 
-  // === L'APPEL DES LÉGENDES ===
-  { series: "L'Appel des Légendes", block: "L'Appel des Légendes", total: 95, aliases: ["Appel des Légendes"] },
-
-  // === NOIR & BLANC ===
-  { series: "Noir & Blanc", block: "Noir & Blanc", total: 114, aliases: ["Noir et Blanc"] },
-  { series: "Pouvoirs Émergents", block: "Noir & Blanc", total: 98, aliases: ["NB Pouvoirs Émergents"] },
-  { series: "Nobles Victoires", block: "Noir & Blanc", total: 101, aliases: ["NB Nobles Victoires"] },
-  { series: "Destinées Futures", block: "Noir & Blanc", total: 99, aliases: ["NB Destinées Futures"] },
-  { series: "Explorateurs Obscurs", block: "Noir & Blanc", total: 108, aliases: ["NB Explorateurs Obscurs"] },
-  { series: "Dragons Exaltés", block: "Noir & Blanc", total: 124, aliases: ["NB Dragons Exaltés"] },
-  { series: "Coffre des Dragons", block: "Noir & Blanc", total: 20, aliases: ["NB Coffre des Dragons"] },
-  { series: "Frontières Franchies", block: "Noir & Blanc", total: 149, aliases: ["NB Frontières Franchies"] },
-  { series: "Tempête Plasma", block: "Noir & Blanc", total: 135, aliases: ["NB Tempête Plasma"] },
-  { series: "Glaciation Plasma", block: "Noir & Blanc", total: 116, aliases: ["NB Glaciation Plasma"] },
-  { series: "Explosion Plasma", block: "Noir & Blanc", total: 101, aliases: ["NB Explosion Plasma"] },
-  { series: "Trésors Légendaires", block: "Noir & Blanc", total: 113, aliases: ["NB Trésors Légendaires"] },
-  { series: "Promo Noir & Blanc", block: "Noir & Blanc", total: 101, aliases: ["Promo Noir et Blanc", "Promo NB", "BW Black Star Promos"] },
+  // === NOIR ET BLANC ===
+  { series: "Noir & Blanc", block: "Noir et Blanc", total: 114, aliases: ["Noir et Blanc"] },
+  { series: "Pouvoirs Émergents", block: "Noir et Blanc", total: 98, aliases: ["NB Pouvoirs Émergents"] },
+  { series: "Nobles Victoires", block: "Noir et Blanc", total: 101, aliases: ["NB Nobles Victoires"] },
+  { series: "Destinées Futures", block: "Noir et Blanc", total: 99, aliases: ["NB Destinées Futures"] },
+  { series: "Explorateurs Obscurs", block: "Noir et Blanc", total: 108, aliases: ["NB Explorateurs Obscurs"] },
+  { series: "Dragons Exaltés", block: "Noir et Blanc", total: 124, aliases: ["NB Dragons Exaltés"] },
+  { series: "Coffre des Dragons", block: "Noir et Blanc", total: 20, aliases: ["NB Coffre des Dragons"] },
+  { series: "Frontières Franchies", block: "Noir et Blanc", total: 149, aliases: ["NB Frontières Franchies"] },
+  { series: "Tempête Plasma", block: "Noir et Blanc", total: 135, aliases: ["NB Tempête Plasma"] },
+  { series: "Glaciation Plasma", block: "Noir et Blanc", total: 116, aliases: ["NB Glaciation Plasma"] },
+  { series: "Explosion Plasma", block: "Noir et Blanc", total: 101, aliases: ["NB Explosion Plasma"] },
+  { series: "Trésors Légendaires", block: "Noir et Blanc", total: 113, aliases: ["NB Trésors Légendaires"] },
 
   // === XY ===
   { series: "Bienvenue à Kalos", block: "XY", total: 39, aliases: ["XY Bienvenue à Kalos"] },
@@ -111,7 +121,6 @@ export const OFFICIAL_POKEMON_SETS: readonly OfficialPokemonSet[] = [
   { series: "Impact des Destins", block: "XY", total: 124, aliases: ["XY Impact des Destins"] },
   { series: "Offensive Vapeur", block: "XY", total: 114, aliases: ["XY Offensive Vapeur"] },
   { series: "Évolutions", block: "XY", total: 108, aliases: ["XY Évolutions"] },
-  { series: "Promo XY", block: "XY", total: 211, aliases: ["XY Black Star Promos"] },
 
   // === SOLEIL ET LUNE ===
   { series: "Soleil et Lune", block: "Soleil et Lune", total: 149, codes: ["SUM", "SL01"], aliases: ["Soleil & Lune"] },
@@ -130,7 +139,6 @@ export const OFFICIAL_POKEMON_SETS: readonly OfficialPokemonSet[] = [
   { series: "Harmonie des Esprits", block: "Soleil et Lune", total: 236, codes: ["UNM", "SL11"] },
   { series: "Destinées Occultes", block: "Soleil et Lune", total: 68, codes: ["HIF", "SL11.5"] },
   { series: "Éclipse Cosmique", block: "Soleil et Lune", total: 236, codes: ["CEC", "SL12"] },
-  { series: "Promo Soleil et Lune", block: "Soleil et Lune", total: 248, codes: ["SMP"], aliases: ["Promo SL", "SM Black Star Promos"] },
 
   // === ÉPÉE ET BOUCLIER ===
   { series: "Épée et Bouclier", block: "Épée et Bouclier", total: 202, codes: ["SSH", "SWSH01", "EB01"], aliases: ["Épée & Bouclier"] },
@@ -150,7 +158,6 @@ export const OFFICIAL_POKEMON_SETS: readonly OfficialPokemonSet[] = [
   { series: "Origine Perdue", block: "Épée et Bouclier", total: 196, codes: ["LOR", "SWSH11", "EB11"] },
   { series: "Tempête Argentée", block: "Épée et Bouclier", total: 195, codes: ["SIT", "SWSH12", "EB12"] },
   { series: "Zénith Suprême", block: "Épée et Bouclier", total: 159, codes: ["CRZ", "SWSH12.5", "EB12.5"] },
-  { series: "Promo Épée et Bouclier", block: "Épée et Bouclier", total: 307, codes: ["SWSH"], aliases: ["Promo EB", "SWSH Black Star Promos"] },
 
   // === ÉCARLATE ET VIOLET ===
   { series: "Écarlate et Violet", block: "Écarlate et Violet", total: 198, codes: ["SVI", "SV01", "EV01"], aliases: ["Écarlate & Violet"] },
@@ -169,15 +176,32 @@ export const OFFICIAL_POKEMON_SETS: readonly OfficialPokemonSet[] = [
   { series: "Rivalités Destinées", block: "Écarlate et Violet", total: 182, codes: ["DRI", "SV10", "EV10"] },
   { series: "Foudre Noire", block: "Écarlate et Violet", total: 86, codes: ["BLK", "SV10.5", "EV10.5"] },
   { series: "Flamme Blanche", block: "Écarlate et Violet", total: 86, codes: ["WHT", "SV10.5", "EV10.5"] },
-  { series: "Promo Écarlate et Violet", block: "Écarlate et Violet", total: 200, codes: ["SVP"], aliases: ["Promo EV", "SVP Black Star Promos"] },
 
   // === MÉGA-ÉVOLUTION ===
   { series: "Méga-Évolution", block: "Méga-Évolution", total: 132, codes: ["MEG", "ME01"], aliases: ["Méga Évolution", "Mega Evolution"] },
   { series: "Flammes Fantasmagoriques", block: "Méga-Évolution", total: 94, codes: ["PFL", "ME02"] },
   { series: "Héros Transcendants", block: "Méga-Évolution", total: 217, codes: ["ASC", "ME2.5"] },
   { series: "Équilibre Parfait", block: "Méga-Évolution", total: 88, codes: ["POR", "ME03"] },
-  { series: "Promo Méga-Évolution", block: "Méga-Évolution", total: 50, codes: ["MEP"], aliases: ["Promo ME"] },
+
+  // === PROMO ===
+  { series: "Promo Wizards", block: "Promo", total: 53, aliases: ["Wizards Black Star Promos"] },
+  { series: "Promo Nintendo", block: "Promo", total: 40, aliases: ["Nintendo Black Star Promos", "Promo EX"] },
+  { series: "Promo Diamant et Perle", block: "Promo", total: 56, aliases: ["Promo DP", "DP Black Star Promos"] },
+  { series: "Promo HGSS", block: "Promo", total: 25, aliases: ["Promo HeartGold SoulSilver", "HGSS Black Star Promos"] },
+  { series: "Promo Noir et Blanc", block: "Promo", total: 101, aliases: ["Promo Noir & Blanc", "Promo NB", "BW Black Star Promos"] },
+  { series: "Promo XY", block: "Promo", total: 211, aliases: ["XY Black Star Promos"] },
+  { series: "Promo Soleil et Lune", block: "Promo", total: 248, codes: ["SMP"], aliases: ["Promo SL", "SM Black Star Promos"] },
+  { series: "Promo Épée et Bouclier", block: "Promo", total: 307, codes: ["SWSH"], aliases: ["Promo EB", "SWSH Black Star Promos"] },
+  { series: "Promo Écarlate et Violet", block: "Promo", total: 200, codes: ["SVP"], aliases: ["Promo EV", "SVP Black Star Promos"] },
+  { series: "Promo Méga-Évolution", block: "Promo", total: 50, codes: ["MEP"], aliases: ["Promo ME"] },
+  { series: "Promo McDonald's", block: "Promo", total: 15, aliases: ["Collection McDonald's", "McDonald's"] },
 ];
+
+export const OFFICIAL_POKEMON_SERIES: string[] = Array.from(
+  new Set(OFFICIAL_POKEMON_SETS.map((entry) => entry.series))
+);
+
+export const OFFICIAL_POKEMON_BLOCKS_LIST: string[] = [...OFFICIAL_POKEMON_BLOCKS];
 
 const SET_BY_NORMALIZED_NAME = new Map<string, OfficialPokemonSet>();
 const SET_BY_CODE = new Map<string, OfficialPokemonSet>();
@@ -192,7 +216,6 @@ for (const entry of OFFICIAL_POKEMON_SETS) {
   if (entry.codes) {
     for (const code of entry.codes) {
       const upper = code.toUpperCase();
-      // Keep first occurrence only when code is unique (e.g. skip shared SV10.5/EV10.5)
       if (!SET_BY_CODE.has(upper)) {
         SET_BY_CODE.set(upper, entry);
       } else {
@@ -241,14 +264,8 @@ export interface SetValidationResult {
 }
 
 /**
- * Validates Gemini's `series` and `block` against the official French Pokémon TCG dictionary:
- * 1. If an explicit printed set code (e.g. `OBF`, `MEW`, `SSP`) is found in `observedDetails`
- *    and its official total matches the card's `/XXX` denominator (when numeric), snaps directly
- *    to that official series + block.
- * 2. Otherwise matches `series` (or alias) in the official dictionary, canonicalizes the official
- *    French `series` spelling, and automatically corrects `block` whenever it disagrees with the
- *    official dictionary.
- * 3. If `series` wasn't found by name, falls back to an explicit set code match when available.
+ * Strictly validates Gemini's `series` and `block` against the official French Pokémon TCG dictionary
+ * and ALWAYS forces the official `block` corresponding to the identified `series`.
  */
 export function validateAndCorrectOfficialSet(
   rawSeries: string,
@@ -278,7 +295,7 @@ export function validateAndCorrectOfficialSet(
     };
   }
 
-  // 2. Dictionary lookup by series name (or alias) -> enforce exact official French series & block
+  // 2. Dictionary lookup by series name (or alias) -> ALWAYS force exact official French series & block
   const normalizedSeries = normalizeKey(cleanSeries);
   const nameMatch = SET_BY_NORMALIZED_NAME.get(normalizedSeries);
   if (nameMatch) {
@@ -290,12 +307,12 @@ export function validateAndCorrectOfficialSet(
       block: nameMatch.block,
       wasCorrected: blockChanged || seriesChanged,
       correctionReason: blockChanged
-        ? `Bloc corrigé automatiquement : "${cleanBlock}" -> "${nameMatch.block}" pour la série "${nameMatch.series}"`
+        ? `Bloc forcé automatiquement : "${cleanBlock}" -> "${nameMatch.block}" pour la série "${nameMatch.series}"`
         : undefined,
     };
   }
 
-  // 3. Fallback: if series name wasn't recognized, use explicit set code match if present
+  // 3. Fallback: if series wasn't matched by name, resolve via explicit set code if present
   if (codeMatch) {
     return {
       series: codeMatch.series,
