@@ -6,11 +6,11 @@ export interface CompressedImageResult {
   height: number;
 }
 
-const MAX_DIMENSION = 900;
-const INITIAL_QUALITY = 0.75;
-const MIN_QUALITY = 0.5;
+const MAX_DIMENSION = 1600;
+const INITIAL_QUALITY = 0.88;
+const MIN_QUALITY = 0.6;
 // Stay well below Vercel's 4.5 MB serverless body limit (base64 adds ~33% overhead)
-const TARGET_MAX_BYTES = 800_000;
+const TARGET_MAX_BYTES = 1_500_000;
 
 function loadImageElement(file: File): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {

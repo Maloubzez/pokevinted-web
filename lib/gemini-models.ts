@@ -2,10 +2,11 @@ import { createHash } from "node:crypto";
 import type { GoogleGenAI, Model } from "@google/genai";
 
 export const DEFAULT_FALLBACK_MODELS: readonly string[] = [
-  "gemini-3.5-flash-lite",
-  "gemini-flash-latest",
-  "gemini-flash-lite-latest",
+  "gemini-3.5-flash",
   "gemini-3-flash",
+  "gemini-flash-latest",
+  "gemini-3.5-flash-lite",
+  "gemini-flash-lite-latest",
 ];
 
 const MODEL_CACHE_TTL_MS = 6 * 60 * 60 * 1000; // 6 hours
@@ -13,7 +14,7 @@ export const MODEL_404_COOLDOWN_MS = 6 * 60 * 60 * 1000; // 6 hours for 404 / de
 export const MODEL_TRANSIENT_COOLDOWN_MS = 10 * 60 * 1000; // 10 minutes for 503 / timeout
 
 const DISCOVERY_TIMEOUT_MS = 8_000;
-const MAX_CANDIDATE_MODELS = 5;
+const MAX_CANDIDATE_MODELS = 6;
 
 // Exclude specialized/non-multimodal-JSON models (audio, image gen, embedding, live, TTS, etc.)
 const EXCLUDED_MODEL_TOKEN_REGEX =
@@ -66,15 +67,14 @@ interface ParsedModelRank {
 }
 
 /**
- * Prioritizes the newest stable Flash-Lite and `gemini-flash-latest` models first:
- * - Tier 0: Stable `gemini-<ver>-flash-lite` (sorted by version desc, e.g. `gemini-3.5-flash-lite`)
+ * Prioritizes full `gemini-*-flash` vision models ahead of `flash-lite` (relegated to last resort):
+ * - Tier 0: Stable full `gemini-<ver>-flash` (sorted by version desc, e.g. `gemini-3.5-flash`, `gemini-3-flash`)
  * - Tier 1: Stable alias `gemini-flash-latest`
- * - Tier 2: Stable alias `gemini-flash-lite-latest`
- * - Tier 3: Pinned stable `flash-lite` (`gemini-*-flash-lite-001`)
- * - Tier 4: Stable non-lite `gemini-<ver>-flash` (sorted by version desc)
- * - Tier 5: Pinned stable non-lite `flash` (`gemini-*-flash-001`)
- * - Tier 6: Preview / experimental `flash-lite`
- * - Tier 7: Preview / experimental `flash`
+ * - Tier 2: Pinned stable full `gemini-<ver>-flash-001`
+ * - Tier 3: Preview full `gemini-<ver>-flash-preview*`
+ * - Tier 4: Stable `gemini-<ver>-flash-lite` (last resort, version desc)
+ * - Tier 5: Stable alias `gemini-flash-lite-latest` & pinned `flash-lite-001`
+ * - Tier 6: Preview `flash-lite`
  */
 function parseModelRank(modelId: string): ParsedModelRank {
   const id = normalizeModelId(modelId).toLowerCase();
@@ -93,16 +93,22 @@ function parseModelRank(modelId: string): ParsedModelRank {
   const revision = pinMatch ? Number.parseInt(pinMatch[1], 10) : 0;
 
   let tier: number;
-  if (isPreviewOrExp) {
-    tier = isLite ? 6 : 7;
-  } else if (id === "gemini-flash-latest") {
-    tier = 1;
-  } else if (id === "gemini-flash-lite-latest") {
-    tier = 2;
-  } else if (isLite) {
-    tier = isPinnedRevision ? 3 : 0; // e.g. gemini-3.5-flash-lite first
+  if (!isLite) {
+    if (isPreviewOrExp) {
+      tier = 3;
+    } else if (id === "gemini-flash-latest") {
+      tier = 1;
+    } else {
+      tier = isPinnedRevision ? 2 : 0; // Full stable gemini-*-flash first
+    }
   } else {
-    tier = isPinnedRevision ? 5 : 4; // e.g. gemini-3-flash, gemini-3.8-flash
+    if (isPreviewOrExp) {
+      tier = 6;
+    } else if (id === "gemini-flash-lite-latest" || isPinnedRevision) {
+      tier = 5;
+    } else {
+      tier = 4; // flash-lite relegated to last resort
+    }
   }
 
   return { tier, major, minor, revision, id };
