@@ -1,5 +1,10 @@
 import { GoogleGenAI, Type } from "@google/genai";
 import { NextResponse } from "next/server";
+import {
+  buildCandidateModelList,
+  getDiscoveredFlashModels,
+  inspectGeminiError,
+} from "@/lib/gemini-models";
 import type {
   AnalysisConfidence,
   AnalyzeApiErrorResponse,
@@ -130,109 +135,123 @@ export async function POST(
     );
   }
 
-  try {
-    const ai = new GoogleGenAI({ apiKey });
+  const ai = new GoogleGenAI({ apiKey });
+  const discoveredModels = await getDiscoveredFlashModels(ai, apiKey);
+  const candidateModels = buildCandidateModelList(
+    discoveredModels,
+    process.env.GEMINI_MODEL
+  );
 
-    const response = await ai.models.generateContent({
-      model: "gemini-2.5-flash",
-      contents: [
-        {
-          inlineData: {
-            mimeType,
-            data: imageBase64,
-          },
-        },
-        {
-          text: "Identifie cette carte Pokémon (nom exact en français, série/extension exacte en français et bloc exact en français) au format JSON demandé.",
-        },
-      ],
-      config: {
-        systemInstruction: SYSTEM_PROMPT,
-        temperature: 0.1,
-        responseMimeType: "application/json",
-        responseSchema: RESPONSE_SCHEMA,
-      },
-    });
+  let lastErrorMessage = "Aucun modèle Gemini disponible n'a pu analyser la carte.";
+  let lastErrorStatus = 500;
+  let lastModelTried = "";
 
-    const rawText = response.text?.trim();
-    if (!rawText) {
-      return NextResponse.json(
-        { error: "Réponse vide reçue de Gemini. Veuillez réessayer." },
-        { status: 502 }
-      );
-    }
-
-    let parsed: Partial<AnalyzeApiSuccessResponse>;
+  for (const model of candidateModels) {
+    lastModelTried = model;
     try {
-      parsed = JSON.parse(rawText) as Partial<AnalyzeApiSuccessResponse>;
-    } catch {
-      return NextResponse.json(
-        { error: "Format de réponse Gemini inattendu. Veuillez réessayer." },
-        { status: 502 }
-      );
-    }
-
-    const cardName =
-      typeof parsed.cardName === "string" ? parsed.cardName.trim() : "";
-    const series =
-      typeof parsed.series === "string" ? parsed.series.trim() : "";
-    const block = typeof parsed.block === "string" ? parsed.block.trim() : "";
-
-    if (!cardName || !series || !block) {
-      return NextResponse.json(
-        {
-          error:
-            "Carte partiellement reconnue (nom, série ou bloc manquant). Essayez une photo plus nette.",
+      const response = await ai.models.generateContent({
+        model,
+        contents: [
+          {
+            inlineData: {
+              mimeType,
+              data: imageBase64,
+            },
+          },
+          {
+            text: "Identifie cette carte Pokémon (nom exact en français, série/extension exacte en français et bloc exact en français) au format JSON demandé.",
+          },
+        ],
+        config: {
+          systemInstruction: SYSTEM_PROMPT,
+          temperature: 0.1,
+          responseMimeType: "application/json",
+          responseSchema: RESPONSE_SCHEMA,
         },
-        { status: 422 }
+      });
+
+      const rawText = response.text?.trim();
+      if (!rawText) {
+        lastErrorStatus = 502;
+        lastErrorMessage = `Réponse vide reçue du modèle ${model}.`;
+        continue;
+      }
+
+      let parsed: Partial<AnalyzeApiSuccessResponse>;
+      try {
+        parsed = JSON.parse(rawText) as Partial<AnalyzeApiSuccessResponse>;
+      } catch {
+        lastErrorStatus = 502;
+        lastErrorMessage = `Format JSON inattendu retourné par le modèle ${model}.`;
+        continue;
+      }
+
+      const cardName =
+        typeof parsed.cardName === "string" ? parsed.cardName.trim() : "";
+      const series =
+        typeof parsed.series === "string" ? parsed.series.trim() : "";
+      const block = typeof parsed.block === "string" ? parsed.block.trim() : "";
+
+      if (!cardName || !series || !block) {
+        return NextResponse.json(
+          {
+            error:
+              "Carte partiellement reconnue (nom, série ou bloc manquant). Essayez une photo plus nette.",
+          },
+          { status: 422 }
+        );
+      }
+
+      return NextResponse.json({
+        cardName,
+        series,
+        block,
+        confidence: normalizeConfidence(parsed.confidence),
+      });
+    } catch (err: unknown) {
+      const errorInfo = inspectGeminiError(err);
+      lastErrorStatus = errorInfo.status;
+      lastErrorMessage = errorInfo.message;
+
+      if (errorInfo.isAuthError) {
+        console.error(
+          `[PokéVinted /api/analyze] Erreur d'authentification Gemini (${model}) :`,
+          errorInfo.message
+        );
+        return NextResponse.json(
+          { error: `Erreur clé API Gemini (${model}) : ${errorInfo.message}` },
+          { status: errorInfo.status }
+        );
+      }
+
+      if (errorInfo.shouldFallback) {
+        console.warn(
+          `[PokéVinted /api/analyze] Modèle "${model}" en échec (${errorInfo.status}), passage au modèle suivant : ${errorInfo.message}`
+        );
+        continue;
+      }
+
+      console.error(
+        `[PokéVinted /api/analyze] Erreur non récupérable sur "${model}" :`,
+        err
       );
-    }
-
-    return NextResponse.json({
-      cardName,
-      series,
-      block,
-      confidence: normalizeConfidence(parsed.confidence),
-    });
-  } catch (err: unknown) {
-    const message =
-      err instanceof Error ? err.message : "Erreur inconnue lors de l'appel Gemini.";
-    const lowered = message.toLowerCase();
-
-    if (
-      lowered.includes("429") ||
-      lowered.includes("resource_exhausted") ||
-      lowered.includes("quota") ||
-      lowered.includes("rate")
-    ) {
       return NextResponse.json(
-        {
-          error:
-            "Quota ou limite de requêtes Gemini atteint. Patientez quelques secondes puis cliquez sur Réessayer.",
-        },
-        { status: 429 }
+        { error: `Erreur Gemini (${model}) : ${errorInfo.message}` },
+        { status: errorInfo.status }
       );
     }
-
-    if (
-      lowered.includes("401") ||
-      lowered.includes("403") ||
-      lowered.includes("api key") ||
-      lowered.includes("api_key")
-    ) {
-      return NextResponse.json(
-        {
-          error:
-            "Clé API Gemini invalide ou refusée. Vérifiez GEMINI_API_KEY sur votre environnement.",
-        },
-        { status: 401 }
-      );
-    }
-
-    console.error("[PokéVinted /api/analyze]", err);
-    return NextResponse.json(
-      { error: "Erreur lors de l'analyse par Gemini. Veuillez réessayer." },
-      { status: 500 }
-    );
   }
+
+  console.error(
+    `[PokéVinted /api/analyze] Tous les modèles ont échoué (${candidateModels.join(", ")}). Dernière erreur (${lastModelTried}) : ${lastErrorMessage}`
+  );
+
+  return NextResponse.json(
+    {
+      error: lastModelTried
+        ? `Échec sur tous les modèles Gemini (dernier essayé : ${lastModelTried}) — ${lastErrorMessage}`
+        : lastErrorMessage,
+    },
+    { status: lastErrorStatus }
+  );
 }

@@ -185,7 +185,7 @@ export function ListingCard({
                 <p className="text-xs text-slate-500">
                   {card.status === "pending" && "En attente dans la file"}
                   {card.status === "analyzing" &&
-                    "Compression et analyse Gemini 2.5 Flash…"}
+                    "Compression et analyse Gemini en cours…"}
                   {card.status === "error" && "Analyse interrompue"}
                 </p>
               )}

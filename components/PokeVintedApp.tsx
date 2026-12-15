@@ -27,7 +27,7 @@ import { ListingCard } from "./ListingCard";
 import { SettingsPanel } from "./SettingsPanel";
 import { UploadZone } from "./UploadZone";
 
-const MAX_CONCURRENT_REQUESTS = 2;
+const MAX_CONCURRENT_REQUESTS = 1;
 
 type FilterMode = "all" | "to_post" | "copied" | "errors";
 
@@ -491,7 +491,7 @@ export function PokeVintedApp() {
               </h1>
               <p className="text-xs text-slate-400 truncate">
                 Générateur d&apos;annonces Pokémon par lot
-                <span className="hidden sm:inline"> · Gemini 2.5 Flash</span>
+                <span className="hidden sm:inline"> · Gemini Flash</span>
               </p>
             </div>
           </div>
@@ -614,9 +614,10 @@ export function PokeVintedApp() {
                 Prêt pour votre prochain lot Vinted
               </p>
               <p className="text-xs text-slate-400 leading-relaxed">
-                Importez vos photos ci-dessus, lancez l&apos;analyse automatique (2
-                cartes en parallèle), puis enchaînez « Copier le titre » et « Copier
-                la description » grâce aux badges « Déjà copié ».
+                Importez vos photos ci-dessus, lancez l&apos;analyse automatique (une
+                carte à la fois pour préserver vos quotas), puis enchaînez « Copier
+                le titre » et « Copier la description » grâce aux badges « Déjà
+                copié ».
               </p>
             </div>
           </section>
@@ -624,7 +625,7 @@ export function PokeVintedApp() {
       </main>
 
       <footer className="border-t border-white/[0.05] py-5 text-center text-xs text-slate-500">
-        PokéVinted · Analyse côté serveur sécurisée via Gemini 2.5 Flash
+        PokéVinted · Analyse côté serveur sécurisée via Gemini Flash (sélection automatique)
       </footer>
 
       <ImageLightbox
