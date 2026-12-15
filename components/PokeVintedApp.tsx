@@ -17,6 +17,7 @@ import { ListingCard } from "./ListingCard";
 import { UploadZone } from "./UploadZone";
 
 const MAX_CONCURRENT_REQUESTS = 1;
+const INTER_CARD_DELAY_MS = 1_500;
 
 type FilterMode = "all" | "to_post" | "copied" | "errors";
 
@@ -166,6 +167,14 @@ export function PokeVintedApp() {
         const nextId = queueRef.current.shift();
         if (!nextId) break;
         await processSingleCard(nextId, generation);
+        if (
+          runGenerationRef.current === generation &&
+          queueRef.current.length > 0
+        ) {
+          await new Promise<void>((resolve) => {
+            setTimeout(resolve, INTER_CARD_DELAY_MS);
+          });
+        }
       }
     };
 

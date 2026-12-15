@@ -517,7 +517,7 @@ export async function POST(
 
   let finalFailure = pass1;
 
-  // Pass 2: if all models failed solely due to a temporary 503 overload spike, wait 2.5s and retry 3.5-flash then 3.5-flash-lite once
+  // Pass 2: if all models failed solely due to a temporary 503 overload spike, wait 2.5s and retry 3.5-flash-lite then 3.1-flash-lite once
   if (pass1.allFailedDueTo503) {
     const remainingBeforeRetryMs = TOTAL_ROUTE_BUDGET_MS - (Date.now() - routeStartMs);
     if (remainingBeforeRetryMs > RETRY_503_DELAY_MS + 3_000) {

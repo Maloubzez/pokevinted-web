@@ -1,15 +1,15 @@
 import { createHash } from "node:crypto";
 
 export const FIXED_GEMINI_MODELS: readonly string[] = [
-  "gemini-3.5-flash",
   "gemini-3.5-flash-lite",
+  "gemini-3.1-flash-lite",
   "gemini-3.6-flash",
-  "gemini-3.7-flash",
+  "gemini-4-hydrogen",
 ];
 
 export const RETRY_503_MODELS: readonly string[] = [
-  "gemini-3.5-flash",
   "gemini-3.5-flash-lite",
+  "gemini-3.1-flash-lite",
 ];
 
 export const MODEL_404_COOLDOWN_MS = 6 * 60 * 60 * 1000; // 6 hours for 404 / deprecated
@@ -75,10 +75,10 @@ export function getUnavailableModels(apiKey: string): Set<string> {
 /**
  * Builds the exact ordered, deduplicated list of candidate models:
  * 1. `process.env.GEMINI_MODEL` (only if set)
- * 2. `gemini-3.5-flash`
- * 3. `gemini-3.5-flash-lite`
- * 4. `gemini-3.6-flash`
- * 5. `gemini-3.7-flash`
+ * 2. `gemini-3.5-flash-lite` (500 RPD / 15 RPM)
+ * 3. `gemini-3.1-flash-lite` (500 RPD / 15 RPM)
+ * 4. `gemini-3.6-flash` (fallback)
+ * 5. `gemini-4-hydrogen` (fallback)
  */
 export function buildCandidateModelList(
   envModelOverride?: string,
