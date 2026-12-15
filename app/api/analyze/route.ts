@@ -3,7 +3,9 @@ import { NextResponse } from "next/server";
 import {
   buildCandidateModelList,
   getDiscoveredFlashModels,
+  getUnavailableModels,
   inspectGeminiError,
+  markModelUnavailable,
 } from "@/lib/gemini-models";
 import type {
   AnalysisConfidence,
@@ -137,9 +139,11 @@ export async function POST(
 
   const ai = new GoogleGenAI({ apiKey });
   const discoveredModels = await getDiscoveredFlashModels(ai, apiKey);
+  const unavailableModels = getUnavailableModels(apiKey);
   const candidateModels = buildCandidateModelList(
     discoveredModels,
-    process.env.GEMINI_MODEL
+    process.env.GEMINI_MODEL,
+    unavailableModels
   );
 
   let lastErrorMessage = "Aucun modèle Gemini disponible n'a pu analyser la carte.";
@@ -225,6 +229,9 @@ export async function POST(
       }
 
       if (errorInfo.shouldFallback) {
+        if (errorInfo.status === 404) {
+          markModelUnavailable(apiKey, model);
+        }
         console.warn(
           `[PokéVinted /api/analyze] Modèle "${model}" en échec (${errorInfo.status}), passage au modèle suivant : ${errorInfo.message}`
         );

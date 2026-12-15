@@ -3,7 +3,6 @@ import type { GoogleGenAI, Model } from "@google/genai";
 
 export const DEFAULT_FALLBACK_MODELS: readonly string[] = [
   "gemini-3-flash",
-  "gemini-2.5-flash",
   "gemini-2.5-flash-lite",
   "gemini-flash-latest",
 ];
@@ -22,6 +21,7 @@ interface CachedModelsEntry {
 
 const discoveryCache = new Map<string, CachedModelsEntry>();
 const inFlightDiscovery = new Map<string, Promise<string[]>>();
+const unavailableModelsCache = new Map<string, Map<string, number>>();
 
 /**
  * Strips leading "models/" prefix and whitespace from a Gemini model identifier.
@@ -197,29 +197,68 @@ export async function getDiscoveredFlashModels(
 }
 
 /**
+ * Marks a model as unavailable (e.g. 404 / deprecated for this API key) in memory for 6 hours
+ * so subsequent cards in a batch skip it immediately without redundant 404 round-trips.
+ */
+export function markModelUnavailable(apiKey: string, modelId: string): void {
+  const cacheKey = hashApiKey(apiKey);
+  const normalized = normalizeModelId(modelId).toLowerCase();
+  if (!normalized) return;
+
+  let map = unavailableModelsCache.get(cacheKey);
+  if (!map) {
+    map = new Map<string, number>();
+    unavailableModelsCache.set(cacheKey, map);
+  }
+  map.set(normalized, Date.now() + MODEL_CACHE_TTL_MS);
+}
+
+/**
+ * Returns the set of lowercased model IDs currently marked unavailable for this API key.
+ */
+export function getUnavailableModels(apiKey: string): Set<string> {
+  const cacheKey = hashApiKey(apiKey);
+  const map = unavailableModelsCache.get(cacheKey);
+  const active = new Set<string>();
+  if (!map) return active;
+
+  const now = Date.now();
+  for (const [modelId, expiresAt] of map.entries()) {
+    if (expiresAt > now) {
+      active.add(modelId);
+    } else {
+      map.delete(modelId);
+    }
+  }
+  return active;
+}
+
+/**
  * Builds the deduplicated cascade of candidate models:
  * 1. Optional `envModelOverride` (`process.env.GEMINI_MODEL`)
  * 2. Dynamically discovered active Flash models (sorted best-first)
- * 3. Built-in default fallback list
+ * 3. Built-in default fallback list (`gemini-3-flash`, `gemini-2.5-flash-lite`, `gemini-flash-latest`)
  */
 export function buildCandidateModelList(
   discoveredModels: readonly string[],
-  envModelOverride?: string
+  envModelOverride?: string,
+  unavailableModels?: ReadonlySet<string>
 ): string[] {
   const ordered: string[] = [];
   const seen = new Set<string>();
 
-  const pushUnique = (raw?: string) => {
+  const pushUnique = (raw?: string, allowUnavailable = false) => {
     if (!raw) return;
     const id = normalizeModelId(raw);
     if (!id) return;
     const key = id.toLowerCase();
+    if (!allowUnavailable && unavailableModels?.has(key)) return;
     if (seen.has(key)) return;
     seen.add(key);
     ordered.push(id);
   };
 
-  pushUnique(envModelOverride);
+  pushUnique(envModelOverride, true);
   for (const model of discoveredModels) {
     pushUnique(model);
   }
