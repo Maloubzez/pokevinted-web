@@ -6,7 +6,7 @@ import {
   inspectGeminiError,
   markModelUnavailable,
   MODEL_404_COOLDOWN_MS,
-  MODEL_TRANSIENT_COOLDOWN_MS,
+  RETRY_503_MODELS,
   serializeErrorForLog,
 } from "@/lib/gemini-models";
 import {
@@ -24,6 +24,7 @@ import type {
 export const maxDuration = 60;
 
 const MODEL_REQUEST_TIMEOUT_MS = 15_000;
+const RETRY_503_DELAY_MS = 2_500;
 const TOTAL_ROUTE_BUDGET_MS = 52_000;
 
 const ALLOWED_MIME_TYPES = new Set([
@@ -292,183 +293,256 @@ export async function POST(
       ? activeCandidates
       : buildCandidateModelList(process.env.GEMINI_MODEL);
 
-  let lastErrorMessage = "Aucun modèle Gemini disponible n'a pu analyser la carte.";
-  let lastErrorStatus = 500;
-  let lastModelTried = "";
+  const sleep = (ms: number) =>
+    new Promise<void>((resolve) => {
+      setTimeout(resolve, ms);
+    });
 
-  for (const model of candidateModels) {
-    const remainingBudgetMs = TOTAL_ROUTE_BUDGET_MS - (Date.now() - routeStartMs);
-    if (remainingBudgetMs < 2_500) {
-      break;
-    }
+  type PassOutcome =
+    | {
+        done: true;
+        response: NextResponse<AnalyzeApiSuccessResponse | AnalyzeApiErrorResponse>;
+      }
+    | {
+        done: false;
+        lastErrorMessage: string;
+        lastErrorStatus: number;
+        lastModelTried: string;
+        allFailedDueTo503: boolean;
+      };
 
-    const attemptTimeoutMs = Math.min(MODEL_REQUEST_TIMEOUT_MS, remainingBudgetMs);
-    lastModelTried = model;
+  const runModelPass = async (
+    modelsToTry: readonly string[],
+    passLabel: string
+  ): Promise<PassOutcome> => {
+    let lastErrorMessage =
+      "Aucun modèle Gemini disponible n'a pu analyser la carte.";
+    let lastErrorStatus = 500;
+    let lastModelTried = "";
+    let attemptedCount = 0;
+    let overloaded503Count = 0;
 
-    try {
-      let response;
+    for (const model of modelsToTry) {
+      const remainingBudgetMs = TOTAL_ROUTE_BUDGET_MS - (Date.now() - routeStartMs);
+      if (remainingBudgetMs < 2_500) {
+        break;
+      }
+
+      const attemptTimeoutMs = Math.min(MODEL_REQUEST_TIMEOUT_MS, remainingBudgetMs);
+      lastModelTried = model;
+      attemptedCount += 1;
+
       try {
-        response = await callModelWithTimeout(
-          ai,
-          model,
-          mimeType,
-          imageBase64,
-          attemptTimeoutMs,
-          true
-        );
-      } catch (firstErr: unknown) {
-        const firstInfo = inspectGeminiError(firstErr);
-        // If this model rejects responseSchema / responseMimeType with 400, retry once asking for raw JSON
-        if (firstInfo.isInvalidArgument && !firstInfo.isAuthError) {
-          console.warn(
-            `[PokéVinted /api/analyze] Modèle "${model}" a rejeté responseSchema (400), nouvelle tentative en JSON brut : ${serializeErrorForLog(firstErr)}`
-          );
-          const retryRemainingMs = TOTAL_ROUTE_BUDGET_MS - (Date.now() - routeStartMs);
-          if (retryRemainingMs < 2_500) {
-            throw firstErr;
-          }
+        let response;
+        try {
           response = await callModelWithTimeout(
             ai,
             model,
             mimeType,
             imageBase64,
-            Math.min(MODEL_REQUEST_TIMEOUT_MS, retryRemainingMs),
-            false
+            attemptTimeoutMs,
+            true
           );
-        } else {
-          throw firstErr;
+        } catch (firstErr: unknown) {
+          const firstInfo = inspectGeminiError(firstErr);
+          // If this model rejects responseSchema / responseMimeType with 400, retry once asking for raw JSON
+          if (firstInfo.isInvalidArgument && !firstInfo.isAuthError) {
+            console.warn(
+              `[PokéVinted /api/analyze] (${passLabel}) Modèle "${model}" a rejeté responseSchema (400), nouvelle tentative en JSON brut : ${serializeErrorForLog(firstErr)}`
+            );
+            const retryRemainingMs = TOTAL_ROUTE_BUDGET_MS - (Date.now() - routeStartMs);
+            if (retryRemainingMs < 2_500) {
+              throw firstErr;
+            }
+            response = await callModelWithTimeout(
+              ai,
+              model,
+              mimeType,
+              imageBase64,
+              Math.min(MODEL_REQUEST_TIMEOUT_MS, retryRemainingMs),
+              false
+            );
+          } else {
+            throw firstErr;
+          }
         }
-      }
 
-      const rawText = response.text?.trim();
-      if (!rawText) {
-        lastErrorStatus = 502;
-        lastErrorMessage = `Réponse vide reçue du modèle ${model}.`;
-        continue;
-      }
+        const rawText = response.text?.trim();
+        if (!rawText) {
+          lastErrorStatus = 502;
+          lastErrorMessage = `Réponse vide reçue du modèle ${model}.`;
+          continue;
+        }
 
-      const parsed = parseJsonResponse(rawText);
-      if (!parsed) {
-        lastErrorStatus = 502;
-        lastErrorMessage = `Format JSON inattendu retourné par le modèle ${model}.`;
-        continue;
-      }
+        const parsed = parseJsonResponse(rawText);
+        if (!parsed) {
+          lastErrorStatus = 502;
+          lastErrorMessage = `Format JSON inattendu retourné par le modèle ${model}.`;
+          continue;
+        }
 
-      const rawBottomText =
-        typeof parsed.rawBottomText === "string"
-          ? parsed.rawBottomText.trim()
-          : "";
-      const setSymbolDescription =
-        typeof parsed.setSymbolDescription === "string"
-          ? parsed.setSymbolDescription.trim()
-          : "";
-      const language =
-        typeof parsed.language === "string" && parsed.language.trim()
-          ? parsed.language.trim().toUpperCase()
-          : "FR";
-      const isForeign = language !== "FR";
+        const rawBottomText =
+          typeof parsed.rawBottomText === "string"
+            ? parsed.rawBottomText.trim()
+            : "";
+        const setSymbolDescription =
+          typeof parsed.setSymbolDescription === "string"
+            ? parsed.setSymbolDescription.trim()
+            : "";
+        const language =
+          typeof parsed.language === "string" && parsed.language.trim()
+            ? parsed.language.trim().toUpperCase()
+            : "FR";
+        const isForeign = language !== "FR";
 
-      const cardName =
-        typeof parsed.cardName === "string" ? parsed.cardName.trim() : "";
-      const originalCardName =
-        isForeign && typeof parsed.originalCardName === "string"
-          ? parsed.originalCardName.trim()
-          : "";
-      const cardNumber =
-        typeof parsed.cardNumber === "string" ? parsed.cardNumber.trim() : "";
-      const rawSeries =
-        typeof parsed.series === "string" ? parsed.series.trim() : "";
-      const originalSeries =
-        isForeign && typeof parsed.originalSeries === "string"
-          ? parsed.originalSeries.trim()
-          : "";
-      const rawBlock =
-        typeof parsed.block === "string" ? parsed.block.trim() : "";
+        const cardName =
+          typeof parsed.cardName === "string" ? parsed.cardName.trim() : "";
+        const originalCardName =
+          isForeign && typeof parsed.originalCardName === "string"
+            ? parsed.originalCardName.trim()
+            : "";
+        const cardNumber =
+          typeof parsed.cardNumber === "string" ? parsed.cardNumber.trim() : "";
+        const rawSeries =
+          typeof parsed.series === "string" ? parsed.series.trim() : "";
+        const originalSeries =
+          isForeign && typeof parsed.originalSeries === "string"
+            ? parsed.originalSeries.trim()
+            : "";
+        const rawBlock =
+          typeof parsed.block === "string" ? parsed.block.trim() : "";
 
-      const validatedSet = validateAndCorrectOfficialSet(
-        rawSeries,
-        rawBlock,
-        cardNumber,
-        rawBottomText
-      );
-
-      if (validatedSet.wasCorrected && validatedSet.correctionReason) {
-        console.info(
-          `[PokéVinted /api/analyze] Validation SERIES_CATALOG (${model}) : ${validatedSet.correctionReason} | rawBottomText="${rawBottomText}" | setSymbol="${setSymbolDescription}"`
+        const validatedSet = validateAndCorrectOfficialSet(
+          rawSeries,
+          rawBlock,
+          cardNumber,
+          rawBottomText
         );
-      }
 
-      const series = validatedSet.series;
-      const block = validatedSet.block;
+        if (validatedSet.wasCorrected && validatedSet.correctionReason) {
+          console.info(
+            `[PokéVinted /api/analyze] Validation SERIES_CATALOG (${model}) : ${validatedSet.correctionReason} | rawBottomText="${rawBottomText}" | setSymbol="${setSymbolDescription}"`
+          );
+        }
 
-      if (!cardName || !series || !block) {
-        return NextResponse.json(
-          {
-            error:
-              "Carte partiellement reconnue (nom, série ou bloc manquant). Essayez une photo plus nette.",
-          },
-          { status: 422 }
-        );
-      }
+        const series = validatedSet.series;
+        const block = validatedSet.block;
 
-      return NextResponse.json({
-        cardName,
-        originalCardName,
-        cardNumber,
-        series,
-        originalSeries,
-        block,
-        language,
-        confidence: normalizeConfidence(parsed.confidence),
-      });
-    } catch (err: unknown) {
-      const errorInfo = inspectGeminiError(err);
-      const serializedErr = serializeErrorForLog(err);
-      lastErrorStatus = errorInfo.status;
-      lastErrorMessage = errorInfo.message;
+        if (!cardName || !series || !block) {
+          return {
+            done: true,
+            response: NextResponse.json(
+              {
+                error:
+                  "Carte partiellement reconnue (nom, série ou bloc manquant). Essayez une photo plus nette.",
+              },
+              { status: 422 }
+            ),
+          };
+        }
 
-      if (errorInfo.isAuthError) {
+        return {
+          done: true,
+          response: NextResponse.json({
+            cardName,
+            originalCardName,
+            cardNumber,
+            series,
+            originalSeries,
+            block,
+            language,
+            confidence: normalizeConfidence(parsed.confidence),
+          }),
+        };
+      } catch (err: unknown) {
+        const errorInfo = inspectGeminiError(err);
+        const serializedErr = serializeErrorForLog(err);
+        lastErrorStatus = errorInfo.status;
+        lastErrorMessage = errorInfo.message;
+
+        if (errorInfo.isOverloaded503) {
+          overloaded503Count += 1;
+        }
+
+        if (errorInfo.isAuthError) {
+          console.error(
+            `[PokéVinted /api/analyze] (${passLabel}) Erreur d'authentification Gemini (${model}) : ${serializedErr}`
+          );
+          return {
+            done: true,
+            response: NextResponse.json(
+              { error: `Erreur clé API Gemini (${model}) : ${errorInfo.message}` },
+              { status: errorInfo.status }
+            ),
+          };
+        }
+
+        if (errorInfo.shouldFallback) {
+          if (errorInfo.isNotFound) {
+            markModelUnavailable(apiKey, model, MODEL_404_COOLDOWN_MS);
+          }
+          console.warn(
+            `[PokéVinted /api/analyze] (${passLabel}) Modèle "${model}" en échec (${errorInfo.status}), passage au modèle suivant : ${serializedErr}`
+          );
+          continue;
+        }
+
         console.error(
-          `[PokéVinted /api/analyze] Erreur d'authentification Gemini (${model}) : ${serializedErr}`
+          `[PokéVinted /api/analyze] (${passLabel}) Erreur non récupérable sur "${model}" : ${serializedErr}`
         );
-        return NextResponse.json(
-          { error: `Erreur clé API Gemini (${model}) : ${errorInfo.message}` },
-          { status: errorInfo.status }
-        );
+        return {
+          done: true,
+          response: NextResponse.json(
+            { error: `Erreur Gemini (${model}) : ${errorInfo.message}` },
+            { status: errorInfo.status }
+          ),
+        };
       }
+    }
 
-      if (errorInfo.shouldFallback) {
-        if (errorInfo.isNotFound) {
-          markModelUnavailable(apiKey, model, MODEL_404_COOLDOWN_MS);
-        } else if (errorInfo.isTimeoutOrOverloaded) {
-          markModelUnavailable(apiKey, model, MODEL_TRANSIENT_COOLDOWN_MS);
-        }
-        console.warn(
-          `[PokéVinted /api/analyze] Modèle "${model}" en échec (${errorInfo.status}), passage au modèle suivant : ${serializedErr}`
-        );
-        continue;
+    return {
+      done: false,
+      lastErrorMessage,
+      lastErrorStatus,
+      lastModelTried,
+      allFailedDueTo503: attemptedCount > 0 && overloaded503Count === attemptedCount,
+    };
+  };
+
+  // Pass 1: try candidate models in exact priority order
+  const pass1 = await runModelPass(candidateModels, "passe 1");
+  if (pass1.done) {
+    return pass1.response;
+  }
+
+  let finalFailure = pass1;
+
+  // Pass 2: if all models failed solely due to a temporary 503 overload spike, wait 2.5s and retry 3.5-flash then 3.5-flash-lite once
+  if (pass1.allFailedDueTo503) {
+    const remainingBeforeRetryMs = TOTAL_ROUTE_BUDGET_MS - (Date.now() - routeStartMs);
+    if (remainingBeforeRetryMs > RETRY_503_DELAY_MS + 3_000) {
+      console.warn(
+        `[PokéVinted /api/analyze] Pic temporaire 503 sur tous les modèles (${candidateModels.join(", ")}). Pause de ${RETRY_503_DELAY_MS}ms puis 2e passe sur ${RETRY_503_MODELS.join(" -> ")}.`
+      );
+      await sleep(RETRY_503_DELAY_MS);
+      const pass2 = await runModelPass(RETRY_503_MODELS, "passe 2 (reprise 503)");
+      if (pass2.done) {
+        return pass2.response;
       }
-
-      console.error(
-        `[PokéVinted /api/analyze] Erreur non récupérable sur "${model}" : ${serializedErr}`
-      );
-      return NextResponse.json(
-        { error: `Erreur Gemini (${model}) : ${errorInfo.message}` },
-        { status: errorInfo.status }
-      );
+      finalFailure = pass2;
     }
   }
 
   console.error(
-    `[PokéVinted /api/analyze] Tous les modèles ont échoué (${candidateModels.join(", ")}). Dernière erreur (${lastModelTried}) : ${lastErrorMessage}`
+    `[PokéVinted /api/analyze] Tous les modèles ont échoué (${candidateModels.join(", ")}). Dernière erreur (${finalFailure.lastModelTried}) : ${finalFailure.lastErrorMessage}`
   );
 
   return NextResponse.json(
     {
-      error: lastModelTried
-        ? `Échec sur tous les modèles Gemini (dernier essayé : ${lastModelTried}) — ${lastErrorMessage}`
-        : lastErrorMessage,
+      error: finalFailure.lastModelTried
+        ? `Échec sur tous les modèles Gemini (dernier essayé : ${finalFailure.lastModelTried}) — ${finalFailure.lastErrorMessage}`
+        : finalFailure.lastErrorMessage,
     },
-    { status: lastErrorStatus }
+    { status: finalFailure.lastErrorStatus }
   );
 }

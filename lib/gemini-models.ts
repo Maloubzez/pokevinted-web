@@ -3,12 +3,16 @@ import { createHash } from "node:crypto";
 export const FIXED_GEMINI_MODELS: readonly string[] = [
   "gemini-3.5-flash",
   "gemini-3.5-flash-lite",
-  "gemini-flash-latest",
-  "gemini-flash-lite-latest",
+  "gemini-3.6-flash",
+  "gemini-3.7-flash",
+];
+
+export const RETRY_503_MODELS: readonly string[] = [
+  "gemini-3.5-flash",
+  "gemini-3.5-flash-lite",
 ];
 
 export const MODEL_404_COOLDOWN_MS = 6 * 60 * 60 * 1000; // 6 hours for 404 / deprecated
-export const MODEL_TRANSIENT_COOLDOWN_MS = 10 * 60 * 1000; // 10 minutes for 503 / timeout
 
 const unavailableModelsCache = new Map<string, Map<string, number>>();
 
@@ -73,8 +77,8 @@ export function getUnavailableModels(apiKey: string): Set<string> {
  * 1. `process.env.GEMINI_MODEL` (only if set)
  * 2. `gemini-3.5-flash`
  * 3. `gemini-3.5-flash-lite`
- * 4. `gemini-flash-latest`
- * 5. `gemini-flash-lite-latest`
+ * 4. `gemini-3.6-flash`
+ * 5. `gemini-3.7-flash`
  */
 export function buildCandidateModelList(
   envModelOverride?: string,
@@ -108,6 +112,7 @@ export interface ApiErrorInfo {
   shouldFallback: boolean;
   isAuthError: boolean;
   isNotFound: boolean;
+  isOverloaded503: boolean;
   isTimeoutOrOverloaded: boolean;
   isInvalidArgument: boolean;
 }
@@ -195,6 +200,7 @@ export function inspectGeminiError(err: unknown): ApiErrorInfo {
       shouldFallback: false,
       isAuthError: true,
       isNotFound: false,
+      isOverloaded503: false,
       isTimeoutOrOverloaded: false,
       isInvalidArgument: false,
     };
@@ -231,14 +237,14 @@ export function inspectGeminiError(err: unknown): ApiErrorInfo {
     lowered.includes("timed out") ||
     lowered.includes("délai dépassé");
 
-  const isOverloaded =
+  const isOverloaded503 =
     status === 503 ||
     lowered.includes("503") ||
     lowered.includes("unavailable") ||
     lowered.includes("high demand") ||
     lowered.includes("overloaded");
 
-  const isTimeoutOrOverloaded = isTimeout || isOverloaded;
+  const isTimeoutOrOverloaded = isTimeout || isOverloaded503;
 
   const isTransientServer = isTimeoutOrOverloaded || status === 500 || status === 502;
 
@@ -250,7 +256,7 @@ export function inspectGeminiError(err: unknown): ApiErrorInfo {
     status = 400;
   } else if (isTimeout && status === 500) {
     status = 504;
-  } else if (isOverloaded && status === 500) {
+  } else if (isOverloaded503 && status === 500) {
     status = 503;
   }
 
@@ -261,6 +267,7 @@ export function inspectGeminiError(err: unknown): ApiErrorInfo {
       isNotFound || isQuotaOrRateLimit || isTransientServer || isInvalidArgument,
     isAuthError: false,
     isNotFound,
+    isOverloaded503,
     isTimeoutOrOverloaded,
     isInvalidArgument,
   };
