@@ -1,32 +1,15 @@
 import { createHash } from "node:crypto";
-import type { GoogleGenAI, Model } from "@google/genai";
 
-export const DEFAULT_FALLBACK_MODELS: readonly string[] = [
+export const FIXED_GEMINI_MODELS: readonly string[] = [
   "gemini-3.5-flash",
-  "gemini-3-flash",
-  "gemini-flash-latest",
   "gemini-3.5-flash-lite",
+  "gemini-flash-latest",
   "gemini-flash-lite-latest",
 ];
 
-const MODEL_CACHE_TTL_MS = 6 * 60 * 60 * 1000; // 6 hours
 export const MODEL_404_COOLDOWN_MS = 6 * 60 * 60 * 1000; // 6 hours for 404 / deprecated
 export const MODEL_TRANSIENT_COOLDOWN_MS = 10 * 60 * 1000; // 10 minutes for 503 / timeout
 
-const DISCOVERY_TIMEOUT_MS = 8_000;
-const MAX_CANDIDATE_MODELS = 6;
-
-// Exclude specialized/non-multimodal-JSON models (audio, image gen, embedding, live, TTS, etc.)
-const EXCLUDED_MODEL_TOKEN_REGEX =
-  /(^|-)(audio|tts|image|imagen|veo|embedding|embed|live|dialog|robotics|computer|thinking|aqa|tuning|customtools|video|speech|music|lyria|gemma)(-|$)/i;
-
-interface CachedModelsEntry {
-  models: string[];
-  expiresAt: number;
-}
-
-const discoveryCache = new Map<string, CachedModelsEntry>();
-const inFlightDiscovery = new Map<string, Promise<string[]>>();
 const unavailableModelsCache = new Map<string, Map<string, number>>();
 
 /**
@@ -36,180 +19,13 @@ export function normalizeModelId(rawName: string): string {
   return rawName.trim().replace(/^models\//i, "");
 }
 
-/**
- * Checks whether a listed Model supports the `generateContent` action.
- */
-export function supportsGenerateContent(model: Model): boolean {
-  const actions = model.supportedActions;
-  if (!Array.isArray(actions) || actions.length === 0) {
-    return true;
-  }
-  return actions.some((action) => action.toLowerCase() === "generatecontent");
-}
-
-/**
- * Keeps only Gemini Flash models suitable for vision -> structured JSON `generateContent`.
- */
-export function isEligibleFlashModel(modelId: string): boolean {
-  const normalized = normalizeModelId(modelId).toLowerCase();
-  if (!normalized.startsWith("gemini-")) return false;
-  if (!/(^|-)flash(-|$)/i.test(normalized)) return false;
-  if (EXCLUDED_MODEL_TOKEN_REGEX.test(normalized)) return false;
-  return true;
-}
-
-interface ParsedModelRank {
-  tier: number;
-  major: number;
-  minor: number;
-  revision: number;
-  id: string;
-}
-
-/**
- * Prioritizes full `gemini-*-flash` vision models ahead of `flash-lite` (relegated to last resort):
- * - Tier 0: Stable full `gemini-<ver>-flash` (sorted by version desc, e.g. `gemini-3.5-flash`, `gemini-3-flash`)
- * - Tier 1: Stable alias `gemini-flash-latest`
- * - Tier 2: Pinned stable full `gemini-<ver>-flash-001`
- * - Tier 3: Preview full `gemini-<ver>-flash-preview*`
- * - Tier 4: Stable `gemini-<ver>-flash-lite` (last resort, version desc)
- * - Tier 5: Stable alias `gemini-flash-lite-latest` & pinned `flash-lite-001`
- * - Tier 6: Preview `flash-lite`
- */
-function parseModelRank(modelId: string): ParsedModelRank {
-  const id = normalizeModelId(modelId).toLowerCase();
-
-  const versionMatch = id.match(/^gemini-(\d+)(?:\.(\d+))?(?=-|$)/);
-  const major = versionMatch ? Number.parseInt(versionMatch[1], 10) : -1;
-  const minor =
-    versionMatch && versionMatch[2] ? Number.parseInt(versionMatch[2], 10) : 0;
-
-  const isLite = /(^|-)lite(-|$)/.test(id);
-  const isPreviewOrExp = /(^|-)(preview|exp|experimental|beta|alpha)(-|$)/.test(
-    id
-  );
-  const pinMatch = id.match(/-(\d{3,})$/);
-  const isPinnedRevision = Boolean(pinMatch);
-  const revision = pinMatch ? Number.parseInt(pinMatch[1], 10) : 0;
-
-  let tier: number;
-  if (!isLite) {
-    if (isPreviewOrExp) {
-      tier = 3;
-    } else if (id === "gemini-flash-latest") {
-      tier = 1;
-    } else {
-      tier = isPinnedRevision ? 2 : 0; // Full stable gemini-*-flash first
-    }
-  } else {
-    if (isPreviewOrExp) {
-      tier = 6;
-    } else if (id === "gemini-flash-lite-latest" || isPinnedRevision) {
-      tier = 5;
-    } else {
-      tier = 4; // flash-lite relegated to last resort
-    }
-  }
-
-  return { tier, major, minor, revision, id };
-}
-
-/**
- * Filters, deduplicates, and sorts listed Gemini models from fastest/most reliable Flash to slowest.
- */
-export function selectAndSortFlashModels(models: Iterable<Model>): string[] {
-  const uniqueIds = new Set<string>();
-
-  for (const model of models) {
-    if (!model.name) continue;
-    if (!supportsGenerateContent(model)) continue;
-    const normalized = normalizeModelId(model.name);
-    if (!isEligibleFlashModel(normalized)) continue;
-    uniqueIds.add(normalized);
-  }
-
-  return Array.from(uniqueIds)
-    .map((id) => parseModelRank(id))
-    .sort((a, b) => {
-      if (a.tier !== b.tier) return a.tier - b.tier;
-      if (a.major !== b.major) return b.major - a.major;
-      if (a.minor !== b.minor) return b.minor - a.minor;
-      if (a.revision !== b.revision) return b.revision - a.revision;
-      return a.id.localeCompare(b.id);
-    })
-    .map((entry) => entry.id);
-}
-
 function hashApiKey(apiKey: string): string {
   return createHash("sha256").update(apiKey).digest("hex").slice(0, 16);
 }
 
 /**
- * Discovers active Gemini Flash models via `ai.models.list()` with an in-memory 6h TTL cache
- * and a strict 4s timeout so discovery never delays card analysis.
- */
-export async function getDiscoveredFlashModels(
-  ai: GoogleGenAI,
-  apiKey: string
-): Promise<string[]> {
-  const cacheKey = hashApiKey(apiKey);
-  const now = Date.now();
-  const cached = discoveryCache.get(cacheKey);
-
-  if (cached && cached.expiresAt > now) {
-    return cached.models;
-  }
-
-  const existingInFlight = inFlightDiscovery.get(cacheKey);
-  if (existingInFlight) {
-    return existingInFlight;
-  }
-
-  const discoveryPromise = (async () => {
-    const controller = new AbortController();
-    const timer = setTimeout(() => {
-      controller.abort(new Error("Délai dépassé lors de la découverte des modèles."));
-    }, DISCOVERY_TIMEOUT_MS);
-
-    try {
-      const pager = await ai.models.list({
-        config: {
-          pageSize: 100,
-          abortSignal: controller.signal,
-        },
-      });
-      const rawModels: Model[] = [];
-      for await (const model of pager) {
-        rawModels.push(model);
-      }
-
-      const sorted = selectAndSortFlashModels(rawModels);
-      if (sorted.length > 0) {
-        discoveryCache.set(cacheKey, {
-          models: sorted,
-          expiresAt: Date.now() + MODEL_CACHE_TTL_MS,
-        });
-      }
-      return sorted;
-    } catch (error) {
-      console.warn(
-        "[PokéVinted] Impossible de lister dynamiquement les modèles Gemini, utilisation de la liste de secours :",
-        error instanceof Error ? error.message : error
-      );
-      return cached?.models ?? [];
-    } finally {
-      clearTimeout(timer);
-      inFlightDiscovery.delete(cacheKey);
-    }
-  })();
-
-  inFlightDiscovery.set(cacheKey, discoveryPromise);
-  return discoveryPromise;
-}
-
-/**
  * Marks a model as unavailable in memory (6h for 404/deprecated, 10m for 503/timeout)
- * so subsequent cards in a batch skip it immediately.
+ * so subsequent cards in a batch skip straight to the next working model.
  */
 export function markModelUnavailable(
   apiKey: string,
@@ -253,13 +69,14 @@ export function getUnavailableModels(apiKey: string): Set<string> {
 }
 
 /**
- * Builds the deduplicated cascade of candidate models:
- * 1. Optional `envModelOverride` (`process.env.GEMINI_MODEL`)
- * 2. Dynamically discovered fast Flash / Flash-Lite models (sorted fastest-first)
- * 3. Built-in fast fallback list (`gemini-3.5-flash-lite`, `gemini-flash-latest`, `gemini-flash-lite-latest`, `gemini-3-flash`)
+ * Builds the exact ordered, deduplicated list of candidate models:
+ * 1. `process.env.GEMINI_MODEL` (only if set)
+ * 2. `gemini-3.5-flash`
+ * 3. `gemini-3.5-flash-lite`
+ * 4. `gemini-flash-latest`
+ * 5. `gemini-flash-lite-latest`
  */
 export function buildCandidateModelList(
-  discoveredModels: readonly string[],
   envModelOverride?: string,
   unavailableModels?: ReadonlySet<string>
 ): string[] {
@@ -278,14 +95,11 @@ export function buildCandidateModelList(
   };
 
   pushUnique(envModelOverride, true);
-  for (const model of discoveredModels) {
+  for (const model of FIXED_GEMINI_MODELS) {
     pushUnique(model);
   }
-  for (const fallback of DEFAULT_FALLBACK_MODELS) {
-    pushUnique(fallback);
-  }
 
-  return ordered.slice(0, MAX_CANDIDATE_MODELS);
+  return ordered;
 }
 
 export interface ApiErrorInfo {
@@ -442,7 +256,7 @@ export function inspectGeminiError(err: unknown): ApiErrorInfo {
 
   return {
     status,
-    message: isTimeout && !detailedMessage ? "Délai d'attente dépassé (25s)." : detailedMessage,
+    message: isTimeout && !detailedMessage ? "Délai d'attente dépassé (15s)." : detailedMessage,
     shouldFallback:
       isNotFound || isQuotaOrRateLimit || isTransientServer || isInvalidArgument,
     isAuthError: false,

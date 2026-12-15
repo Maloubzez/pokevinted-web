@@ -2,7 +2,6 @@ import { GoogleGenAI, Type } from "@google/genai";
 import { NextResponse } from "next/server";
 import {
   buildCandidateModelList,
-  getDiscoveredFlashModels,
   getUnavailableModels,
   inspectGeminiError,
   markModelUnavailable,
@@ -24,7 +23,7 @@ import type {
 
 export const maxDuration = 60;
 
-const MODEL_REQUEST_TIMEOUT_MS = 25_000;
+const MODEL_REQUEST_TIMEOUT_MS = 15_000;
 const TOTAL_ROUTE_BUDGET_MS = 52_000;
 
 const ALLOWED_MIME_TYPES = new Set([
@@ -272,7 +271,7 @@ export async function POST(
 
   const routeStartMs = Date.now();
 
-  // Disable slow SDK internal retries (default is 5 attempts up to 60s) and enforce 25s timeout
+  // Disable slow SDK internal retries (attempts: 1 = maxRetries: 0) and enforce 15s timeout
   const ai = new GoogleGenAI({
     apiKey,
     httpOptions: {
@@ -283,13 +282,15 @@ export async function POST(
     },
   });
 
-  const discoveredModels = await getDiscoveredFlashModels(ai, apiKey);
   const unavailableModels = getUnavailableModels(apiKey);
-  const candidateModels = buildCandidateModelList(
-    discoveredModels,
+  const activeCandidates = buildCandidateModelList(
     process.env.GEMINI_MODEL,
     unavailableModels
   );
+  const candidateModels =
+    activeCandidates.length > 0
+      ? activeCandidates
+      : buildCandidateModelList(process.env.GEMINI_MODEL);
 
   let lastErrorMessage = "Aucun modèle Gemini disponible n'a pu analyser la carte.";
   let lastErrorStatus = 500;
