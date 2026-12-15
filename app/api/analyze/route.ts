@@ -6,6 +6,8 @@ import {
   getUnavailableModels,
   inspectGeminiError,
   markModelUnavailable,
+  MODEL_404_COOLDOWN_MS,
+  MODEL_TRANSIENT_COOLDOWN_MS,
 } from "@/lib/gemini-models";
 import type {
   AnalysisConfidence,
@@ -14,6 +16,9 @@ import type {
 } from "@/lib/types";
 
 export const maxDuration = 60;
+
+const MODEL_REQUEST_TIMEOUT_MS = 9_000;
+const TOTAL_ROUTE_BUDGET_MS = 48_000;
 
 const ALLOWED_MIME_TYPES = new Set([
   "image/jpeg",
@@ -87,6 +92,49 @@ function normalizeConfidence(value: unknown): AnalysisConfidence {
   return "medium";
 }
 
+async function callModelWithTimeout(
+  ai: GoogleGenAI,
+  model: string,
+  mimeType: string,
+  imageBase64: string,
+  timeoutMs: number,
+  disableThinking: boolean
+) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => {
+    controller.abort(
+      new Error(`Délai d'attente dépassé (${Math.round(timeoutMs / 1000)}s) sur ${model}.`)
+    );
+  }, timeoutMs);
+
+  try {
+    return await ai.models.generateContent({
+      model,
+      contents: [
+        {
+          inlineData: {
+            mimeType,
+            data: imageBase64,
+          },
+        },
+        {
+          text: "Identifie cette carte Pokémon (nom exact en français, série/extension exacte en français et bloc exact en français) au format JSON demandé.",
+        },
+      ],
+      config: {
+        abortSignal: controller.signal,
+        systemInstruction: SYSTEM_PROMPT,
+        temperature: 0.1,
+        responseMimeType: "application/json",
+        responseSchema: RESPONSE_SCHEMA,
+        ...(disableThinking ? { thinkingConfig: { thinkingBudget: 0 } } : {}),
+      },
+    });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export async function POST(
   request: Request
 ): Promise<NextResponse<AnalyzeApiSuccessResponse | AnalyzeApiErrorResponse>> {
@@ -137,7 +185,19 @@ export async function POST(
     );
   }
 
-  const ai = new GoogleGenAI({ apiKey });
+  const routeStartMs = Date.now();
+
+  // Disable slow SDK internal retries (default is 5 attempts up to 60s) and enforce 9s timeout
+  const ai = new GoogleGenAI({
+    apiKey,
+    httpOptions: {
+      timeout: MODEL_REQUEST_TIMEOUT_MS,
+      retryOptions: {
+        attempts: 1,
+      },
+    },
+  });
+
   const discoveredModels = await getDiscoveredFlashModels(ai, apiKey);
   const unavailableModels = getUnavailableModels(apiKey);
   const candidateModels = buildCandidateModelList(
@@ -151,28 +211,41 @@ export async function POST(
   let lastModelTried = "";
 
   for (const model of candidateModels) {
+    const remainingBudgetMs = TOTAL_ROUTE_BUDGET_MS - (Date.now() - routeStartMs);
+    if (remainingBudgetMs < 2_500) {
+      break;
+    }
+
+    const attemptTimeoutMs = Math.min(MODEL_REQUEST_TIMEOUT_MS, remainingBudgetMs);
     lastModelTried = model;
+
     try {
-      const response = await ai.models.generateContent({
-        model,
-        contents: [
-          {
-            inlineData: {
-              mimeType,
-              data: imageBase64,
-            },
-          },
-          {
-            text: "Identifie cette carte Pokémon (nom exact en français, série/extension exacte en français et bloc exact en français) au format JSON demandé.",
-          },
-        ],
-        config: {
-          systemInstruction: SYSTEM_PROMPT,
-          temperature: 0.1,
-          responseMimeType: "application/json",
-          responseSchema: RESPONSE_SCHEMA,
-        },
-      });
+      let response;
+      try {
+        response = await callModelWithTimeout(
+          ai,
+          model,
+          mimeType,
+          imageBase64,
+          attemptTimeoutMs,
+          true
+        );
+      } catch (firstErr: unknown) {
+        const firstInfo = inspectGeminiError(firstErr);
+        // Some non-thinking models reject `thinkingConfig`; retry immediately once without it
+        if (firstInfo.isThinkingUnsupported) {
+          response = await callModelWithTimeout(
+            ai,
+            model,
+            mimeType,
+            imageBase64,
+            attemptTimeoutMs,
+            false
+          );
+        } else {
+          throw firstErr;
+        }
+      }
 
       const rawText = response.text?.trim();
       if (!rawText) {
@@ -229,8 +302,10 @@ export async function POST(
       }
 
       if (errorInfo.shouldFallback) {
-        if (errorInfo.status === 404) {
-          markModelUnavailable(apiKey, model);
+        if (errorInfo.isNotFound) {
+          markModelUnavailable(apiKey, model, MODEL_404_COOLDOWN_MS);
+        } else if (errorInfo.isTimeoutOrOverloaded) {
+          markModelUnavailable(apiKey, model, MODEL_TRANSIENT_COOLDOWN_MS);
         }
         console.warn(
           `[PokéVinted /api/analyze] Modèle "${model}" en échec (${errorInfo.status}), passage au modèle suivant : ${errorInfo.message}`
