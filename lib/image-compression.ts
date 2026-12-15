@@ -7,7 +7,7 @@ export interface CompressedImageResult {
 }
 
 const MAX_DIMENSION = 1600;
-const INITIAL_QUALITY = 0.88;
+const INITIAL_QUALITY = 0.9;
 const MIN_QUALITY = 0.6;
 // Stay well below Vercel's 4.5 MB serverless body limit (base64 adds ~33% overhead)
 const TARGET_MAX_BYTES = 1_500_000;

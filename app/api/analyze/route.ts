@@ -13,6 +13,7 @@ import {
 import {
   OFFICIAL_POKEMON_BLOCKS_LIST,
   OFFICIAL_POKEMON_SERIES,
+  SERIES_CATALOG,
   validateAndCorrectOfficialSet,
 } from "@/lib/pokemon-sets";
 import type {
@@ -36,33 +37,44 @@ const ALLOWED_MIME_TYPES = new Set([
 
 const MAX_BASE64_LENGTH = 5_500_000; // ~4 MB decoded
 
-const SYSTEM_PROMPT = `Tu es un expert absolu du Jeu de Cartes à Collectionner Pokémon (JCC / TCG Pokémon) en français et à l'international.
-Tu ne dois JAMAIS inventer une série : tu dois d'abord analyser le bas de la carte dans "observedDetails" (dénominateur exact du numéro, symbole d'extension et année de copyright), puis choisir la série et le bloc exacts UNIQUEMENT parmi les valeurs autorisées de l'enum.
+// Guarantee SERIES_CATALOG is loaded & synchronized with the strict enum schema
+const CATALOG_SIZE = SERIES_CATALOG.length;
 
-Règles strictes (dans l'ordre exact des champs JSON) :
-1. observedDetails : AVANT de choisir la série ou le bloc, transcris factuellement ce que tu vois en bas de la carte :
-   - Le dénominateur EXACT du numéro (ex: "/102", "/160", "/198", "/90", "/197", "/165", ou préfixe promo "SWSH039", "SVP044")
-   - La forme exacte du symbole d'extension en bas de la carte (ou le code 3 lettres en bas à gauche ex: OBF, MEW, SVI, PAL, PAR, SSP, PRE, EVS, LOR, SIT, CRZ)
-   - L'année de copyright exacte tout en bas (ex: "©1999 Wizards", "©2010 Pokémon", "©2015 Pokémon", "©2023 Pokémon")
-2. language : Code langue ISO en MAJUSCULES d'après le texte imprimé sur la carte : "FR" (français), "EN" (anglais), "JP" (japonais), "DE" (allemand), "ES" (espagnol), "IT" (italien), "KO" (coréen), "ZH" (chinois), etc.
-3. cardName : Nom officiel EN FRANÇAIS de la carte (incluant sa mécanique/variante si présente : ex, EX, GX, V, VMAX, VSTAR, Niv.X, Turbo, Prime, Radieux, Escouade, M / Méga, etc.). Exemple : "Dracaufeu ex", "Pikachu VMAX", "Noctali ex". Ne mets PAS le numéro de carte ni les PV dans ce champ.
-4. originalCardName : Si language n'est PAS "FR", indique le nom exact imprimé sur la carte dans sa langue d'origine (ex: "Charizard ex" pour EN, "リザードンex" pour JP). Si "FR", renvoie "".
-5. cardNumber : Numéro EXACT inscrit en bas de la carte tel qu'imprimé (ex: "125/197", "40/90", "12/160", "SWSH039", "TG05/TG30"). Renvoie "" uniquement si totalement illisible ou absent.
-6. series : Sélectionne la série officielle française EXACTE dans l'enum autorisé, strictement cohérente avec le dénominateur /XXX, le symbole d'extension et l'année de copyright relevés dans observedDetails (ex: /102 + ©1999 = "Set de Base", /160 + ©2015 = "Primo-Choc", /90 + ©2010 = "Indomptable", /197 + OBF = "Flammes Obsidiennes", /198 + SVI = "Écarlate et Violet").
-7. originalSeries : Si language n'est PAS "FR", indique le nom officiel de cette série dans la langue d'origine (ex: "Obsidian Flames" pour EN). Si "FR", renvoie "".
-8. block : Sélectionne le bloc officiel français EXACT parmi les 12 valeurs de l'enum :
+const SYSTEM_PROMPT = `Tu es un expert absolu du Jeu de Cartes à Collectionner Pokémon (JCC / TCG Pokémon) en français et à l'international (catalogue officiel de ${CATALOG_SIZE} séries).
+Tu ne dois JAMAIS deviner une série au hasard : tu dois OBLIGATOIREMENT lire et transcrire littéralement le bas de la carte AVANT de choisir la série et le bloc dans les enums stricts.
+
+Ordre obligatoire des champs JSON :
+1. rawBottomText : Transcris MOT POUR MOT tout ce qui est imprimé tout en bas de la carte (code 3 lettres éventuel ex: "OBF FR", "SIT", "PRE FR", "JTG FR", "DRI FR", numéro complet "XX/YYY" ex: "125/197" ou secrète "215/197", et année de copyright exacte ex: "©2023 Pokémon", "©2015 Pokémon", "©2010 Pokémon", "©1999 Wizards").
+2. setSymbolDescription : Décris brièvement le petit logo d'extension visible en bas à droite ou en bas à gauche (ex: "étoile à 4 branches", "flamme", "feuille", "symbole Oméga", "sabot", ou "aucun logo car code 3 lettres en bas à gauche").
+3. cardNumber : Numéro EXACT tel qu'imprimé en bas de la carte (ex: "125/197", "215/197", "40/90", "12/160", "SWSH039", "TG05/TG30"). Renvoie "" uniquement si totalement illisible.
+4. language : Code langue ISO en MAJUSCULES d'après le texte imprimé sur la carte : "FR", "EN", "JP", "DE", "ES", "IT", "KO", "ZH", etc.
+5. cardName : Nom officiel EN FRANÇAIS de la carte (avec sa variante : ex, EX, GX, V, VMAX, VSTAR, Niv.X, Turbo, Prime, Radieux, Escouade, M / Méga…). Sans numéro ni PV.
+6. originalCardName : Si language n'est PAS "FR", nom exact imprimé sur la carte dans sa langue d'origine (ex: "Charizard ex" pour EN). Si "FR", renvoie "".
+7. series : Choisis la série officielle française EXACTE dans l'enum, STRICTEMENT cohérente avec le code 3 lettres, le dénominateur /YYY (ex: /197 = Flammes Obsidiennes, /195 = Tempête Argentée, /160 = Primo-Choc, /90 = Indomptable, /102 = Set de Base), le logo décrit dans setSymbolDescription et l'année de copyright dans rawBottomText.
+8. originalSeries : Si language n'est PAS "FR", nom officiel de la série dans la langue d'origine (ex: "Obsidian Flames"). Si "FR", renvoie "".
+9. block : Choisis le bloc officiel français EXACT parmi les 12 valeurs de l'enum :
    "Wizards", "EX", "Diamant et Perle", "Platine", "HeartGold SoulSilver", "Noir et Blanc", "XY", "Soleil et Lune", "Épée et Bouclier", "Écarlate et Violet", "Méga-Évolution", "Promo".
-9. confidence : "high" si le dénominateur, le symbole/code et la série sont clairement lus, "medium" si un élément est légèrement flou, "low" si la photo est trop floue pour confirmer le bas de la carte.
+10. confidence : "high" si le bas de carte (code/symbole, numéro et copyright) est net et cohérent, "medium" si légèrement flou, "low" si difficile à lire.
 
-Si plusieurs cartes sont visibles, analyse la carte principale au premier plan / au centre.`;
+Si plusieurs cartes sont visibles, analyse uniquement la carte principale au premier plan / au centre.`;
 
 const RESPONSE_SCHEMA = {
   type: Type.OBJECT,
   properties: {
-    observedDetails: {
+    rawBottomText: {
       type: Type.STRING,
       description:
-        "Observation factuelle du bas de la carte AVANT de choisir la série : dénominateur exact /XXX (ex: /102, /160, /198), forme du symbole d'extension ou code 3 lettres, et année de copyright exacte.",
+        "Transcription exacte de tout ce qui est écrit tout en bas de la carte : code 3 lettres éventuel (OBF, SIT, PRE...), numéro complet XX/YYY et année de copyright ©20XX.",
+    },
+    setSymbolDescription: {
+      type: Type.STRING,
+      description:
+        "Description courte du petit logo d'extension en bas à droite ou à gauche (ex: 'étoile à 4 branches', 'flamme', 'feuille', 'aucun logo car code 3 lettres en bas à gauche').",
+    },
+    cardNumber: {
+      type: Type.STRING,
+      description:
+        "Numéro exact inscrit en bas de la carte (ex: 125/197, 215/197, 40/90, 12/160, SWSH039, TG05/TG30).",
     },
     language: {
       type: Type.STRING,
@@ -79,16 +91,11 @@ const RESPONSE_SCHEMA = {
       description:
         "Nom exact inscrit sur la carte dans sa langue d'origine si la carte n'est pas française (ex: Charizard ex), sinon chaîne vide.",
     },
-    cardNumber: {
-      type: Type.STRING,
-      description:
-        "Numéro exact inscrit en bas de la carte (ex: 125/197, 40/90, 12/160, SWSH039, TG05/TG30).",
-    },
     series: {
       type: Type.STRING,
       enum: OFFICIAL_POKEMON_SERIES,
       description:
-        "Série officielle française EXACTE choisie dans l'enum, cohérente avec le dénominateur /XXX, le symbole d'extension et l'année de copyright.",
+        "Série officielle française EXACTE choisie dans l'enum, cohérente avec rawBottomText, setSymbolDescription et cardNumber.",
     },
     originalSeries: {
       type: Type.STRING,
@@ -108,11 +115,12 @@ const RESPONSE_SCHEMA = {
     },
   },
   required: [
-    "observedDetails",
+    "rawBottomText",
+    "setSymbolDescription",
+    "cardNumber",
     "language",
     "cardName",
     "originalCardName",
-    "cardNumber",
     "series",
     "originalSeries",
     "block",
@@ -121,10 +129,10 @@ const RESPONSE_SCHEMA = {
 };
 
 const STRUCTURED_USER_PROMPT =
-  "Observe d'abord le bas de la carte (symbole d'extension, code 3 lettres éventuel, année de copyright exacte et numéro /XXX) dans observedDetails, puis identifie précisément cette carte Pokémon au format JSON demandé.";
+  "Transcris d'abord exactement tout le texte du bas de la carte dans rawBottomText, décris le symbole d'extension dans setSymbolDescription, lis le cardNumber exact, puis sélectionne la série et le bloc officiels dans les enums du JSON demandé.";
 
 const RAW_JSON_USER_PROMPT =
-  'Observe d\'abord le bas de la carte dans observedDetails puis réponds UNIQUEMENT par un objet JSON brut valide (sans balises Markdown, sans texte avant ni après) au format exact : {"observedDetails": "symbole ..., code ..., ©..., .../...", "language": "FR", "cardName": "...", "originalCardName": "", "cardNumber": "125/197", "series": "...", "originalSeries": "", "block": "...", "confidence": "high" | "medium" | "low"}.';
+  'Transcris d\'abord le bas de la carte puis réponds UNIQUEMENT par un objet JSON brut valide (sans balises Markdown, sans texte avant ni après) au format exact : {"rawBottomText": "...", "setSymbolDescription": "...", "cardNumber": "125/197", "language": "FR", "cardName": "...", "originalCardName": "", "series": "...", "originalSeries": "", "block": "...", "confidence": "high" | "medium" | "low"}.';
 
 interface AnalyzeRequestBody {
   imageBase64?: unknown;
@@ -139,7 +147,8 @@ function normalizeConfidence(value: unknown): AnalysisConfidence {
 }
 
 type ParsedGeminiCard = Partial<AnalyzeApiSuccessResponse> & {
-  observedDetails?: unknown;
+  rawBottomText?: unknown;
+  setSymbolDescription?: unknown;
 };
 
 function parseJsonResponse(rawText: string): ParsedGeminiCard | null {
@@ -344,9 +353,13 @@ export async function POST(
         continue;
       }
 
-      const observedDetails =
-        typeof parsed.observedDetails === "string"
-          ? parsed.observedDetails.trim()
+      const rawBottomText =
+        typeof parsed.rawBottomText === "string"
+          ? parsed.rawBottomText.trim()
+          : "";
+      const setSymbolDescription =
+        typeof parsed.setSymbolDescription === "string"
+          ? parsed.setSymbolDescription.trim()
           : "";
       const language =
         typeof parsed.language === "string" && parsed.language.trim()
@@ -375,12 +388,12 @@ export async function POST(
         rawSeries,
         rawBlock,
         cardNumber,
-        observedDetails
+        rawBottomText
       );
 
       if (validatedSet.wasCorrected && validatedSet.correctionReason) {
         console.info(
-          `[PokéVinted /api/analyze] Validation dictionnaire (${model}) : ${validatedSet.correctionReason} | observedDetails="${observedDetails}"`
+          `[PokéVinted /api/analyze] Validation SERIES_CATALOG (${model}) : ${validatedSet.correctionReason} | rawBottomText="${rawBottomText}" | setSymbol="${setSymbolDescription}"`
         );
       }
 
