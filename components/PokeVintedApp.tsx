@@ -60,16 +60,24 @@ function getSettingsSnapshot(): PokeVintedSettings {
       cachedParsedSettings = DEFAULT_SETTINGS;
       return cachedParsedSettings;
     }
-    const parsed = JSON.parse(raw) as Partial<PokeVintedSettings>;
+    const parsed = JSON.parse(raw) as Partial<PokeVintedSettings> & {
+      hashtagPrefix?: string;
+    };
     cachedParsedSettings = {
       footerKeywords:
         typeof parsed.footerKeywords === "string"
           ? parsed.footerKeywords
           : DEFAULT_SETTINGS.footerKeywords,
-      hashtagPrefix:
-        typeof parsed.hashtagPrefix === "string"
-          ? parsed.hashtagPrefix
-          : DEFAULT_SETTINGS.hashtagPrefix,
+      blockHashtagPrefix:
+        typeof parsed.blockHashtagPrefix === "string"
+          ? parsed.blockHashtagPrefix
+          : typeof parsed.hashtagPrefix === "string"
+            ? parsed.hashtagPrefix
+            : DEFAULT_SETTINGS.blockHashtagPrefix,
+      seriesHashtagPrefix:
+        typeof parsed.seriesHashtagPrefix === "string"
+          ? parsed.seriesHashtagPrefix
+          : DEFAULT_SETTINGS.seriesHashtagPrefix,
     };
     return cachedParsedSettings;
   } catch {
@@ -225,7 +233,7 @@ export function PokeVintedApp() {
       }
 
       const currentSettings = settingsRef.current;
-      const generatedTitle = buildVintedTitle(payload.cardName, payload.series);
+      const generatedTitle = buildVintedTitle(payload);
       const generatedDescription = buildVintedDescription(
         payload,
         currentSettings
@@ -378,7 +386,7 @@ export function PokeVintedApp() {
         if (card.id !== id || !card.analysis) return card;
         return {
           ...card,
-          title: buildVintedTitle(card.analysis.cardName, card.analysis.series),
+          title: buildVintedTitle(card.analysis),
           description: buildVintedDescription(card.analysis, settingsRef.current),
           isTitleEdited: false,
           isDescriptionEdited: false,

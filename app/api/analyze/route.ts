@@ -31,13 +31,17 @@ const ALLOWED_MIME_TYPES = new Set([
 
 const MAX_BASE64_LENGTH = 5_500_000; // ~4 MB decoded
 
-const SYSTEM_PROMPT = `Tu es un expert absolu du Jeu de Cartes à Collectionner Pokémon (JCC / TCG Pokémon) en français.
-Analyse attentivement la photo fournie (nom imprimé en haut, illustration, symbole d'extension, code d'extension en bas à gauche ex: SV03 / SWSH07 / EV04, numéro de carte sur le total, année de copyright et style de bordure/gabarit) afin d'identifier la carte avec une précision maximale.
+const SYSTEM_PROMPT = `Tu es un expert absolu du Jeu de Cartes à Collectionner Pokémon (JCC / TCG Pokémon) en français et à l'international.
+Analyse attentivement la photo fournie (langue imprimée, nom en haut, numéro exact en bas de la carte, illustration, symbole d'extension, code d'extension en bas à gauche ex: SV03 / SWSH07 / EV04, année de copyright et style de bordure/gabarit) afin d'identifier la carte avec une précision maximale.
 
 Règles strictes :
-1. cardName : Nom officiel français de la carte (incluant sa mécanique/variante si présente sur la carte : EX, ex, GX, V, VMAX, VSTAR, Niv.X, Turbo, Prime, Radieux, Escouade, M / Méga, etc.). Exemple : "Dracaufeu EX", "Pikachu VMAX", "Noctali ex", "Rayquaza". Ne mets PAS le numéro de carte, ni les PV, ni la rareté.
-2. series : Nom exact en français de l'extension / série Pokémon (ex: "Coffre des Dragons", "Évolutions Célestes", "151", "Origine Perdue", "Tempête Argentée", "Zénith Suprême", "Flammes Obsidiennes", "Faille Paradoxe", "Étincelles Déferlantes", "Évolutions Prismatiques", "Set de Base", "Tempête", "Impulsion Turbo"). Ne préfixe PAS avec le nom du bloc. Si c'est une carte Promo, indique par exemple "Promo Écarlate et Violet" ou "Promo Épée et Bouclier".
-3. block : Nom exact en français du bloc (ère) Pokémon auquel appartient cette série. Utilise les dénominations françaises usuelles :
+1. language : Code langue ISO en MAJUSCULES de la carte photographiée d'après le texte imprimé sur la carte : "FR" (français), "EN" (anglais), "JP" (japonais), "DE" (allemand), "ES" (espagnol), "IT" (italien), "KO" (coréen), "ZH" (chinois), etc.
+2. cardName : Nom officiel EN FRANÇAIS de la carte (incluant sa mécanique/variante si présente : ex, EX, GX, V, VMAX, VSTAR, Niv.X, Turbo, Prime, Radieux, Escouade, M / Méga, etc.). Exemple : "Dracaufeu ex", "Pikachu VMAX", "Noctali ex". Ne mets PAS le numéro de carte ni les PV dans ce champ.
+3. originalCardName : Si language n'est PAS "FR", indique le nom exact imprimé sur la carte dans sa langue d'origine (ex: "Charizard ex" pour une carte EN, "リザードンex" pour une carte JP). Si la carte est en français ("FR"), renvoie une chaîne vide "".
+4. cardNumber : Numéro EXACT inscrit en bas de la carte tel qu'imprimé (ex: "125/197", "40/90", "SWSH039", "TG05/TG30", "025/165", "GG10/GG70"). Regarde très attentivement le coin inférieur gauche (blocs récents) ou inférieur droit (anciens blocs). Renvoie "" uniquement si totalement illisible ou absent.
+5. series : Nom officiel EN FRANÇAIS de l'extension / série Pokémon (ex: "Flammes Obsidiennes", "Coffre des Dragons", "Évolutions Célestes", "151", "Origine Perdue", "Tempête Argentée", "Zénith Suprême", "Faille Paradoxe", "Étincelles Déferlantes", "Évolutions Prismatiques", "Set de Base"). Ne préfixe PAS avec le nom du bloc.
+6. originalSeries : Si language n'est PAS "FR", indique le nom officiel de cette série dans la langue d'origine de la carte (ex: "Obsidian Flames" pour EN, "黒炎の支配者" pour JP). Si la carte est en français ("FR"), renvoie une chaîne vide "".
+7. block : Nom officiel EN FRANÇAIS du bloc (ère) Pokémon auquel appartient cette série. Utilise les dénominations françaises usuelles :
    - "Wizards"
    - "EX"
    - "Diamant et Perle"
@@ -50,7 +54,7 @@ Règles strictes :
    - "Épée et Bouclier"
    - "Écarlate et Violet"
    - "Méga-Évolution"
-4. confidence : "high" si tous les éléments sont clairement identifiés, "medium" si le symbole ou la série est déduit d'une photo légèrement floue, "low" si la carte est très difficile à lire.
+8. confidence : "high" si tous les éléments (y compris le numéro) sont clairement identifiés, "medium" si un élément est légèrement flou ou déduit, "low" si la carte est très difficile à lire.
 
 Si plusieurs cartes sont visibles, analyse la carte principale au premier plan / au centre.`;
 
@@ -60,17 +64,37 @@ const RESPONSE_SCHEMA = {
     cardName: {
       type: Type.STRING,
       description:
-        "Nom officiel français de la carte Pokémon avec sa variante (ex: Dracaufeu EX, Pikachu VMAX).",
+        "Nom officiel en français de la carte Pokémon avec sa variante (ex: Dracaufeu ex, Pikachu VMAX).",
+    },
+    originalCardName: {
+      type: Type.STRING,
+      description:
+        "Nom exact inscrit sur la carte dans sa langue d'origine si la carte n'est pas française (ex: Charizard ex), sinon chaîne vide.",
+    },
+    cardNumber: {
+      type: Type.STRING,
+      description:
+        "Numéro exact inscrit en bas de la carte (ex: 125/197, 40/90, SWSH039, TG05/TG30).",
     },
     series: {
       type: Type.STRING,
       description:
-        "Nom exact en français de la série ou extension Pokémon (ex: Coffre des Dragons, Évolutions Célestes, 151).",
+        "Nom officiel en français de la série ou extension Pokémon (ex: Flammes Obsidiennes, Coffre des Dragons, 151).",
+    },
+    originalSeries: {
+      type: Type.STRING,
+      description:
+        "Nom officiel de la série dans la langue d'origine si la carte n'est pas française (ex: Obsidian Flames), sinon chaîne vide.",
     },
     block: {
       type: Type.STRING,
       description:
-        "Nom exact en français du bloc Pokémon (ex: Noir & Blanc, Épée et Bouclier, Écarlate et Violet, Diamant et Perle).",
+        "Nom officiel en français du bloc Pokémon (ex: Écarlate et Violet, Épée et Bouclier, Noir & Blanc, Diamant et Perle).",
+    },
+    language: {
+      type: Type.STRING,
+      description:
+        "Code langue ISO en majuscules de la carte (ex: FR, EN, JP, DE, ES, IT).",
     },
     confidence: {
       type: Type.STRING,
@@ -78,14 +102,23 @@ const RESPONSE_SCHEMA = {
       description: "Niveau de confiance de l'identification.",
     },
   },
-  required: ["cardName", "series", "block", "confidence"],
+  required: [
+    "cardName",
+    "originalCardName",
+    "cardNumber",
+    "series",
+    "originalSeries",
+    "block",
+    "language",
+    "confidence",
+  ],
 };
 
 const STRUCTURED_USER_PROMPT =
-  "Identifie cette carte Pokémon (nom exact en français, série/extension exacte en français et bloc exact en français) au format JSON demandé.";
+  "Identifie cette carte Pokémon (langue, nom français, nom d'origine si étrangère, numéro exact en bas de la carte, série française, série d'origine si étrangère et bloc français) au format JSON demandé.";
 
 const RAW_JSON_USER_PROMPT =
-  'Identifie cette carte Pokémon et réponds UNIQUEMENT par un objet JSON brut valide (sans balises Markdown, sans texte avant ni après) au format exact : {"cardName": "...", "series": "...", "block": "...", "confidence": "high" | "medium" | "low"}.';
+  'Identifie cette carte Pokémon et réponds UNIQUEMENT par un objet JSON brut valide (sans balises Markdown, sans texte avant ni après) au format exact : {"cardName": "...", "originalCardName": "", "cardNumber": "125/197", "series": "...", "originalSeries": "", "block": "...", "language": "FR", "confidence": "high" | "medium" | "low"}.';
 
 interface AnalyzeRequestBody {
   imageBase64?: unknown;
@@ -303,10 +336,26 @@ export async function POST(
         continue;
       }
 
+      const language =
+        typeof parsed.language === "string" && parsed.language.trim()
+          ? parsed.language.trim().toUpperCase()
+          : "FR";
+      const isForeign = language !== "FR";
+
       const cardName =
         typeof parsed.cardName === "string" ? parsed.cardName.trim() : "";
+      const originalCardName =
+        isForeign && typeof parsed.originalCardName === "string"
+          ? parsed.originalCardName.trim()
+          : "";
+      const cardNumber =
+        typeof parsed.cardNumber === "string" ? parsed.cardNumber.trim() : "";
       const series =
         typeof parsed.series === "string" ? parsed.series.trim() : "";
+      const originalSeries =
+        isForeign && typeof parsed.originalSeries === "string"
+          ? parsed.originalSeries.trim()
+          : "";
       const block = typeof parsed.block === "string" ? parsed.block.trim() : "";
 
       if (!cardName || !series || !block) {
@@ -321,8 +370,12 @@ export async function POST(
 
       return NextResponse.json({
         cardName,
+        originalCardName,
+        cardNumber,
         series,
+        originalSeries,
         block,
+        language,
         confidence: normalizeConfidence(parsed.confidence),
       });
     } catch (err: unknown) {

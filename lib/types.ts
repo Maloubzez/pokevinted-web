@@ -4,14 +4,19 @@ export type AnalysisConfidence = "high" | "medium" | "low";
 
 export interface AnalyzedCardData {
   cardName: string;
+  originalCardName: string;
+  cardNumber: string;
   series: string;
+  originalSeries: string;
   block: string;
+  language: string;
   confidence: AnalysisConfidence;
 }
 
 export interface PokeVintedSettings {
   footerKeywords: string;
-  hashtagPrefix: string;
+  blockHashtagPrefix: string;
+  seriesHashtagPrefix: string;
 }
 
 export interface CardItem {
@@ -33,8 +38,12 @@ export interface CardItem {
 
 export interface AnalyzeApiSuccessResponse {
   cardName: string;
+  originalCardName: string;
+  cardNumber: string;
   series: string;
+  originalSeries: string;
   block: string;
+  language: string;
   confidence: AnalysisConfidence;
 }
 

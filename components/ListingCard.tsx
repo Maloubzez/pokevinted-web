@@ -175,12 +175,22 @@ export function ListingCard({
           <div className="flex items-center justify-between gap-2 border-b border-white/[0.06] pb-2.5">
             <div className="min-w-0">
               {card.analysis ? (
-                <p className="text-xs text-slate-400 truncate">
-                  Bloc détecté :{" "}
-                  <span className="font-medium text-slate-200">
-                    {card.analysis.block}
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-400">
+                  <span className="inline-flex items-center rounded bg-white/[0.07] px-1.5 py-0.5 font-mono text-[11px] font-semibold text-slate-200">
+                    {card.analysis.language || "FR"}
                   </span>
-                </p>
+                  {card.analysis.cardNumber && (
+                    <span className="font-mono text-slate-300">
+                      {card.analysis.cardNumber}
+                    </span>
+                  )}
+                  <span className="truncate">
+                    Bloc{" "}
+                    <span className="font-medium text-slate-200">
+                      {card.analysis.block}
+                    </span>
+                  </span>
+                </div>
               ) : (
                 <p className="text-xs text-slate-500">
                   {card.status === "pending" && "En attente dans la file"}
@@ -390,7 +400,7 @@ export function ListingCard({
 
                 <textarea
                   id={`desc-input-${card.id}`}
-                  rows={8}
+                  rows={9}
                   value={card.description}
                   onChange={(e) => onUpdateDescription(card.id, e.target.value)}
                   className="pv-input w-full rounded-xl px-3.5 py-3 text-sm leading-relaxed text-slate-200 resize-y"
