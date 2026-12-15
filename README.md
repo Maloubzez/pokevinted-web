@@ -1,0 +1,37 @@
+# PokéVinted
+
+Application web Next.js (App Router) + TypeScript + Tailwind CSS pour générer par lot des annonces Vinted prêtes à copier-coller à partir de photos de cartes Pokémon, grâce à l'API Google Gemini (`gemini-2.5-flash`).
+
+## Fonctionnalités
+
+- **Import par lot (mobile & PC)** : sélection multiple de photos ou glisser-déposer (10 à 30+ cartes).
+- **Compression côté client (Canvas)** : redimensionnement et compression JPEG automatiques avant l'envoi API pour rester largement sous la limite de 4,5 Mo par requête sur Vercel.
+- **File d'attente concurrente** : traitement jusqu'à 2 requêtes en parallèle avec barre de progression globale (`X / N cartes analysées`), statut par carte (`En attente`, `Analyse en cours`, `Terminé`, `Erreur`) et bouton **Réessayer**.
+- **Formatage Vinted strict** :
+  - Titre : `[Nom de la carte] - [Série/Extension]`
+  - Description : titre, bloc, phrase de contact, hashtags dynamiques normalisés (`#kelian08...`) et bloc fixe de mots-clés défini dans les paramètres.
+- **Ergonomie Vinted** : sauvegarde automatique des paramètres dans `localStorage`, zoom plein écran sur les miniatures, édition en direct, retour visuel `Copié !` et badges persistants `Déjà copié`.
+
+## Démarrage local
+
+1. Installer les dépendances :
+   ```bash
+   npm install
+   ```
+2. Copier `.env.example` en `.env.local` et renseigner votre clé API Gemini :
+   ```bash
+   cp .env.example .env.local
+   ```
+   ```env
+   GEMINI_API_KEY=votre_cle_api_gemini
+   ```
+3. Lancer le serveur de développement :
+   ```bash
+   npm run dev
+   ```
+
+## Déploiement sur Vercel
+
+1. Importer ce dépôt dans Vercel.
+2. Ajouter la variable d'environnement `GEMINI_API_KEY` dans **Project Settings → Environment Variables**.
+3. Déployer — la Route Handler `app/api/analyze/route.ts` s'exécute côté serveur sans exposer la clé API côté client.
