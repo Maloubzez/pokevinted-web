@@ -2,9 +2,9 @@ import { createHash } from "node:crypto";
 import type { GoogleGenAI, Model } from "@google/genai";
 
 export const DEFAULT_FALLBACK_MODELS: readonly string[] = [
-  "gemini-2.5-flash-lite",
-  "gemini-flash-lite-latest",
+  "gemini-3.5-flash-lite",
   "gemini-flash-latest",
+  "gemini-flash-lite-latest",
   "gemini-3-flash",
 ];
 
@@ -12,7 +12,7 @@ const MODEL_CACHE_TTL_MS = 6 * 60 * 60 * 1000; // 6 hours
 export const MODEL_404_COOLDOWN_MS = 6 * 60 * 60 * 1000; // 6 hours for 404 / deprecated
 export const MODEL_TRANSIENT_COOLDOWN_MS = 10 * 60 * 1000; // 10 minutes for 503 / timeout
 
-const DISCOVERY_TIMEOUT_MS = 4_000;
+const DISCOVERY_TIMEOUT_MS = 8_000;
 const MAX_CANDIDATE_MODELS = 5;
 
 // Exclude specialized/non-multimodal-JSON models (audio, image gen, embedding, live, TTS, etc.)
@@ -66,17 +66,15 @@ interface ParsedModelRank {
 }
 
 /**
- * Prioritizes fast, stable, low-latency Flash / Flash-Lite models over heavier 3.x or preview models:
- * - Tier 0: Stable 2.x `flash-lite` (e.g. `gemini-2.5-flash-lite`, `gemini-2.0-flash-lite`)
- * - Tier 1: Stable alias `gemini-flash-lite-latest`
- * - Tier 2: Stable alias `gemini-flash-latest`
- * - Tier 3: Stable 3.x+ `flash-lite` (e.g. `gemini-3-flash-lite`)
- * - Tier 4: Pinned stable `flash-lite` (`gemini-*-flash-lite-001`)
- * - Tier 5: Stable 2.x `flash` (e.g. `gemini-2.5-flash`, `gemini-2.0-flash`)
- * - Tier 6: Stable 3.x+ `flash` (e.g. `gemini-3-flash`, `gemini-3.8-flash`)
- * - Tier 7: Pinned stable non-lite `flash` (`gemini-*-flash-001`)
- * - Tier 8: Preview / experimental `flash-lite`
- * - Tier 9: Preview / experimental `flash`
+ * Prioritizes the newest stable Flash-Lite and `gemini-flash-latest` models first:
+ * - Tier 0: Stable `gemini-<ver>-flash-lite` (sorted by version desc, e.g. `gemini-3.5-flash-lite`)
+ * - Tier 1: Stable alias `gemini-flash-latest`
+ * - Tier 2: Stable alias `gemini-flash-lite-latest`
+ * - Tier 3: Pinned stable `flash-lite` (`gemini-*-flash-lite-001`)
+ * - Tier 4: Stable non-lite `gemini-<ver>-flash` (sorted by version desc)
+ * - Tier 5: Pinned stable non-lite `flash` (`gemini-*-flash-001`)
+ * - Tier 6: Preview / experimental `flash-lite`
+ * - Tier 7: Preview / experimental `flash`
  */
 function parseModelRank(modelId: string): ParsedModelRank {
   const id = normalizeModelId(modelId).toLowerCase();
@@ -96,27 +94,15 @@ function parseModelRank(modelId: string): ParsedModelRank {
 
   let tier: number;
   if (isPreviewOrExp) {
-    tier = isLite ? 8 : 9;
-  } else if (id === "gemini-flash-lite-latest") {
-    tier = 1;
+    tier = isLite ? 6 : 7;
   } else if (id === "gemini-flash-latest") {
+    tier = 1;
+  } else if (id === "gemini-flash-lite-latest") {
     tier = 2;
   } else if (isLite) {
-    if (isPinnedRevision) {
-      tier = 4;
-    } else if (major >= 0 && major < 3) {
-      tier = 0; // Fast stable 2.x flash-lite (e.g. gemini-2.5-flash-lite)
-    } else {
-      tier = 3; // Stable 3.x+ flash-lite
-    }
+    tier = isPinnedRevision ? 3 : 0; // e.g. gemini-3.5-flash-lite first
   } else {
-    if (isPinnedRevision) {
-      tier = 7;
-    } else if (major >= 0 && major < 3) {
-      tier = 5; // Stable 2.x flash
-    } else {
-      tier = 6; // Heavier 3.x+ flash
-    }
+    tier = isPinnedRevision ? 5 : 4; // e.g. gemini-3-flash, gemini-3.8-flash
   }
 
   return { tier, major, minor, revision, id };
@@ -264,7 +250,7 @@ export function getUnavailableModels(apiKey: string): Set<string> {
  * Builds the deduplicated cascade of candidate models:
  * 1. Optional `envModelOverride` (`process.env.GEMINI_MODEL`)
  * 2. Dynamically discovered fast Flash / Flash-Lite models (sorted fastest-first)
- * 3. Built-in fast fallback list (`gemini-2.5-flash-lite`, `gemini-flash-lite-latest`, `gemini-flash-latest`, `gemini-3-flash`)
+ * 3. Built-in fast fallback list (`gemini-3.5-flash-lite`, `gemini-flash-latest`, `gemini-flash-lite-latest`, `gemini-3-flash`)
  */
 export function buildCandidateModelList(
   discoveredModels: readonly string[],
@@ -429,7 +415,7 @@ export function inspectGeminiError(err: unknown): ApiErrorInfo {
 
   return {
     status,
-    message: isTimeout && !detailedMessage ? "Délai d'attente dépassé (9s)." : detailedMessage,
+    message: isTimeout && !detailedMessage ? "Délai d'attente dépassé (25s)." : detailedMessage,
     shouldFallback: isNotFound || isQuotaOrRateLimit || isTransientServer,
     isAuthError: false,
     isNotFound,

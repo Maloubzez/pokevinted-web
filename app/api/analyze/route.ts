@@ -17,8 +17,8 @@ import type {
 
 export const maxDuration = 60;
 
-const MODEL_REQUEST_TIMEOUT_MS = 9_000;
-const TOTAL_ROUTE_BUDGET_MS = 48_000;
+const MODEL_REQUEST_TIMEOUT_MS = 25_000;
+const TOTAL_ROUTE_BUDGET_MS = 52_000;
 
 const ALLOWED_MIME_TYPES = new Set([
   "image/jpeg",
@@ -187,7 +187,7 @@ export async function POST(
 
   const routeStartMs = Date.now();
 
-  // Disable slow SDK internal retries (default is 5 attempts up to 60s) and enforce 9s timeout
+  // Disable slow SDK internal retries (default is 5 attempts up to 60s) and enforce 25s timeout
   const ai = new GoogleGenAI({
     apiKey,
     httpOptions: {
